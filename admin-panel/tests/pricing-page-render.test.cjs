@@ -39,4 +39,6 @@ test("pricing page renders without hook initialization-order errors", () => {
   const html = renderToString(React.createElement(pageModule.exports.default));
   assert.match(html, /Product pricing/);
   assert.match(html, /Loading saved pricing and provider status/);
+  assert.match(html, /Live purchase availability is reported by the backend for each service/);
+  assert.doesNotMatch(html, /remain disabled in this local environment/);
 });

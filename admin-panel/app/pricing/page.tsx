@@ -299,7 +299,7 @@ export default function PricingPage() {
           {status.error && <p className="mt-1 text-white/50">{status.error}</p>}
         </div>)}
       </section>}
-      <p className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/60">Catalogue pricing and product activation are separate from live transaction permissions. Live purchases remain disabled in this local environment.</p>
+      <p className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/60">Catalogue and price-version management do not initiate purchases. Live purchase availability is reported by the backend for each service.</p>
 
       <nav aria-label="Product categories" className="flex gap-2 overflow-x-auto pb-2">
         {categories.map(([id, name]) => {
