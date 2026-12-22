@@ -1,0 +1,945 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================================
+   GALAXY ALPA GLOBAL DESIGN SYSTEM
+========================================================= */
+
+:root {
+  color-scheme: dark;
+
+  --background: #070707;
+  --background-soft: #0b0b0b;
+
+  --foreground: #f5f5f5;
+
+  --muted: #a1a1aa;
+  --muted-dark: #71717a;
+
+  --gold: #d4af37;
+  --gold-light: #f3d76a;
+  --gold-bright: #ffe58a;
+  --gold-dark: #a8871f;
+
+  --gold-soft: rgba(212, 175, 55, 0.1);
+
+  --success: #34d399;
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --info: #60a5fa;
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-light: rgba(255, 255, 255, 0.12);
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* =========================================================
+   RESET
+========================================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--background);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+
+  background:
+    radial-gradient(
+      ellipse at 50% -20%,
+      rgba(212, 175, 55, 0.09),
+      transparent 42%
+    ),
+    radial-gradient(
+      ellipse at 100% 20%,
+      rgba(212, 175, 55, 0.025),
+      transparent 35%
+    ),
+    #070707;
+
+  color: var(--foreground);
+
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  overflow-x: hidden;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* =========================================================
+   SELECTION
+========================================================= */
+
+::selection {
+  background: rgba(212, 175, 55, 0.25);
+  color: white;
+}
+
+/* =========================================================
+   SCROLLBAR
+========================================================= */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070707;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    #4a4a4a,
+    #242424
+  );
+
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-dark);
+}
+
+/* =========================================================
+   FOCUS
+========================================================= */
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* =========================================================
+   GPU OPTIMIZATION
+========================================================= */
+
+.gpu {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+/* =========================================================
+   GLASS
+========================================================= */
+
+.glass {
+  background: rgba(255, 255, 255, 0.035);
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.glass-gold {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(212, 175, 55, 0.07),
+      rgba(255, 255, 255, 0.02)
+    );
+
+  border: 1px solid rgba(212, 175, 55, 0.15);
+
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 25px 70px rgba(0, 0, 0, 0.35);
+}
+
+/* =========================================================
+   GOLD TEXT
+========================================================= */
+
+.text-gradient-gold {
+  background:
+    linear-gradient(
+      100deg,
+      #b98f22,
+      #d4af37,
+      #f3d76a,
+      #fff0a8,
+      #d4af37
+    );
+
+  background-size: 300% auto;
+
+  -webkit-background-clip: text;
+  background-clip: text;
+
+  color: transparent;
+
+  animation: goldText 6s linear infinite;
+}
+
+@keyframes goldText {
+  0% {
+    background-position: 0% center;
+  }
+
+  100% {
+    background-position: 300% center;
+  }
+}
+
+/* =========================================================
+   HERO GOLD ATMOSPHERE
+========================================================= */
+
+.hero-gold-atmosphere {
+  position: absolute;
+
+  left: 50%;
+  top: -320px;
+
+  width: 1100px;
+  height: 750px;
+
+  transform: translateX(-50%);
+
+  border-radius: 50%;
+
+  background:
+    radial-gradient(
+      ellipse,
+      rgba(212, 175, 55, 0.18) 0%,
+      rgba(212, 175, 55, 0.09) 30%,
+      rgba(212, 175, 55, 0.035) 52%,
+      transparent 76%
+    );
+
+  filter: blur(35px);
+
+  animation: heroGoldPulse 8s ease-in-out infinite;
+}
+
+@keyframes heroGoldPulse {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.65;
+  }
+
+  50% {
+    transform: translateX(-50%) scale(1.08);
+    opacity: 1;
+  }
+}
+
+/* =========================================================
+   GOLD AURORA
+========================================================= */
+
+.gold-aurora {
+  position: absolute;
+
+  left: 50%;
+  top: -80px;
+
+  width: 130%;
+  height: 300px;
+
+  transform: translateX(-50%);
+
+  background:
+    radial-gradient(
+      ellipse at center,
+      rgba(212, 175, 55, 0.13),
+      transparent 67%
+    );
+
+  filter: blur(30px);
+
+  animation: auroraMove 10s ease-in-out infinite;
+}
+
+@keyframes auroraMove {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0) scaleX(1);
+  }
+
+  50% {
+    transform: translateX(-50%) translateY(22px) scaleX(1.08);
+  }
+}
+
+/* =========================================================
+   GOLD PARTICLES
+========================================================= */
+
+.gold-particle {
+  position: absolute;
+
+  width: 4px;
+  height: 4px;
+
+  border-radius: 999px;
+
+  background: var(--gold);
+
+  box-shadow:
+    0 0 8px rgba(212, 175, 55, 0.9),
+    0 0 25px rgba(212, 175, 55, 0.35);
+
+  animation:
+    particleFloat 6s ease-in-out infinite,
+    particleGlow 2.5s ease-in-out infinite;
+}
+
+@keyframes particleFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(20px, -35px, 0);
+  }
+}
+
+@keyframes particleGlow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* =========================================================
+   GOLD ORBIT
+========================================================= */
+
+.gold-orbit {
+  position: absolute;
+
+  border: 1px solid rgba(212, 175, 55, 0.07);
+
+  border-radius: 50%;
+
+  animation: orbitRotate 24s linear infinite;
+}
+
+@keyframes orbitRotate {
+  from {
+    transform: translateX(-50%) rotate(0deg);
+  }
+
+  to {
+    transform: translateX(-50%) rotate(360deg);
+  }
+}
+
+/* =========================================================
+   HERO GRID
+========================================================= */
+
+.hero-grid {
+  background-image:
+    linear-gradient(
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px
+    );
+
+  background-size: 50px 50px;
+
+  mask-image:
+    linear-gradient(
+      to bottom,
+      black 0%,
+      rgba(0, 0, 0, 0.7) 50%,
+      transparent 100%
+    );
+
+  -webkit-mask-image:
+    linear-gradient(
+      to bottom,
+      black 0%,
+      rgba(0, 0, 0, 0.7) 50%,
+      transparent 100%
+    );
+}
+
+/* =========================================================
+   ANIMATED BLOB
+========================================================= */
+
+.animated-blob {
+  animation: blobMove 12s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes blobMove {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  25% {
+    transform: translate3d(30px, -20px, 0) scale(1.05);
+  }
+
+  50% {
+    transform: translate3d(-15px, 25px, 0) scale(0.95);
+  }
+
+  75% {
+    transform: translate3d(-25px, -15px, 0) scale(1.03);
+  }
+}
+
+/* =========================================================
+   FLOAT
+========================================================= */
+
+.float {
+  animation: float 5s var(--ease) infinite;
+}
+
+.float-slow {
+  animation: float 8s var(--ease) infinite;
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+/* =========================================================
+   FLOAT CARD
+========================================================= */
+
+.float-card {
+  animation: floatingCard 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes floatingCard {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(0, -12px, 0);
+  }
+}
+
+/* =========================================================
+   ROTATION
+========================================================= */
+
+.rotate-slow {
+  animation: rotateSlow 20s linear infinite;
+}
+
+@keyframes rotateSlow {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================================
+   GOLD PULSE
+========================================================= */
+
+.pulse-gold {
+  animation: pulseGold 3s ease-in-out infinite;
+}
+
+@keyframes pulseGold {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(212, 175, 55, 0.12);
+  }
+
+  50% {
+    box-shadow:
+      0 0 0 14px rgba(212, 175, 55, 0);
+  }
+}
+
+/* =========================================================
+   SHIMMER
+========================================================= */
+
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer::after {
+  content: "";
+
+  position: absolute;
+  inset: 0;
+
+  transform: translateX(-120%);
+
+  background:
+    linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.055),
+      transparent
+    );
+
+  animation: shimmer 4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+/* =========================================================
+   BUTTON SHINE
+========================================================= */
+
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.shine::before {
+  content: "";
+
+  position: absolute;
+
+  top: 0;
+  left: -120%;
+
+  width: 65%;
+  height: 100%;
+
+  background:
+    linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.3),
+      transparent
+    );
+
+  transform: skewX(-20deg);
+
+  animation: buttonShine 5s ease-in-out infinite;
+}
+
+@keyframes buttonShine {
+  0% {
+    left: -120%;
+  }
+
+  35%,
+  100% {
+    left: 140%;
+  }
+}
+
+/* =========================================================
+   HOVER LIFT
+========================================================= */
+
+.hover-lift {
+  transition:
+    transform 350ms var(--ease),
+    box-shadow 350ms var(--ease),
+    border-color 350ms var(--ease);
+}
+
+.hover-lift:hover {
+  transform: translateY(-7px);
+  box-shadow:
+    0 25px 60px rgba(0, 0, 0, 0.35);
+}
+
+/* =========================================================
+   REVEAL
+========================================================= */
+
+.reveal {
+  animation: reveal 850ms var(--ease) both;
+}
+
+.reveal-delay-1 {
+  animation: reveal 850ms 100ms var(--ease) both;
+}
+
+.reveal-delay-2 {
+  animation: reveal 850ms 200ms var(--ease) both;
+}
+
+.reveal-delay-3 {
+  animation: reveal 850ms 300ms var(--ease) both;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 30px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* =========================================================
+   SCALE
+========================================================= */
+
+.scale-in {
+  animation: scaleIn 800ms var(--ease) both;
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* =========================================================
+   SLIDE
+========================================================= */
+
+.slide-left {
+  animation: slideLeft 850ms var(--ease) both;
+}
+
+.slide-right {
+  animation: slideRight 850ms var(--ease) both;
+}
+
+@keyframes slideLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-40px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slideRight {
+  from {
+    opacity: 0;
+    transform: translate3d(40px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* =========================================================
+   STATS
+========================================================= */
+
+.stats-light {
+  animation: statsLightMove 7s ease-in-out infinite;
+}
+
+@keyframes statsLightMove {
+  0% {
+    left: -35%;
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 0.8;
+  }
+
+  50% {
+    opacity: 1;
+  }
+
+  85% {
+    opacity: 0.8;
+  }
+
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+.stat-reveal {
+  opacity: 0;
+  transform: translateY(30px);
+
+  animation:
+    statReveal
+    900ms
+    cubic-bezier(0.22, 1, 0.36, 1)
+    forwards;
+}
+
+.stat-0 {
+  animation-delay: 150ms;
+}
+
+.stat-1 {
+  animation-delay: 300ms;
+}
+
+.stat-2 {
+  animation-delay: 450ms;
+}
+
+.stat-3 {
+  animation-delay: 600ms;
+}
+
+@keyframes statReveal {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stat-number {
+  animation: statNumberGlow 4s ease-in-out infinite;
+}
+
+@keyframes statNumberGlow {
+  0%,
+  100% {
+    text-shadow:
+      0 0 0 rgba(212, 175, 55, 0);
+  }
+
+  50% {
+    text-shadow:
+      0 0 30px rgba(212, 175, 55, 0.1);
+  }
+}
+
+/* =========================================================
+   STATS HOVER LINE
+========================================================= */
+
+.stat-line {
+  box-shadow:
+    0 0 20px rgba(212, 175, 55, 0.4);
+}
+
+/* =========================================================
+   EXPLORE LINE
+========================================================= */
+
+.explore-line {
+  animation:
+    exploreLine 2s ease-in-out infinite;
+}
+
+@keyframes exploreLine {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scaleY(0.5);
+    transform-origin: top;
+  }
+
+  50% {
+    opacity: 1;
+    transform: scaleY(1);
+    transform-origin: top;
+  }
+}
+
+/* =========================================================
+   ANIMATED BORDER
+========================================================= */
+
+.animated-border {
+  isolation: isolate;
+}
+
+.animated-border::before {
+  content: "";
+
+  position: absolute;
+  inset: -1px;
+
+  z-index: -1;
+
+  border-radius: inherit;
+
+  background:
+    linear-gradient(
+      120deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.3),
+      transparent 80%
+    );
+
+  background-size: 200% 200%;
+
+  animation: borderMove 5s linear infinite;
+
+  opacity: 0.4;
+}
+
+@keyframes borderMove {
+  0% {
+    background-position: 0% 50%;
+  }
+
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+/* =========================================================
+   INPUTS
+========================================================= */
+
+input,
+textarea,
+select {
+  background-color: rgba(255, 255, 255, 0.03);
+
+  border-color: var(--border);
+
+  color: white;
+
+  transition:
+    border-color 200ms var(--ease-smooth),
+    background-color 200ms var(--ease-smooth),
+    box-shadow 200ms var(--ease-smooth);
+}
+
+input:hover,
+textarea:hover,
+select:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: rgba(212, 175, 55, 0.5);
+
+  background-color: rgba(255, 255, 255, 0.045);
+
+  box-shadow:
+    0 0 0 3px rgba(212, 175, 55, 0.08);
+
+  outline: none;
+}
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 640px) {
+  .hero-gold-atmosphere {
+    width: 700px;
+    height: 500px;
+  }
+
+  .gold-aurora {
+    width: 180%;
+  }
+
+  .gold-orbit {
+    width: 600px;
+    height: 350px;
+  }
+
+  .glass,
+  .glass-gold {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
+
+/* =========================================================
+   REDUCED MOTION
+========================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

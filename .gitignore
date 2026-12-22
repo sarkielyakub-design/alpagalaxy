@@ -1,0 +1,23 @@
+
+# Dependencies and generated files
+node_modules/
+.next/
+out/
+dist/
+coverage/
+.vercel/
+
+# Private configuration
+.env
+.env.*
+!.env.example
+
+# Credentials and local artifacts
+*.pem
+*.key
+*.pfx
+*.jks
+*.log
+*.tsbuildinfo
+__pycache__/
+.venv/
