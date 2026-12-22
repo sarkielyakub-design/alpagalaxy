@@ -2,26 +2,10 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-
-type Category = { id: string; label: string; status: string; reason?: string; purchase_enabled?: boolean };
-type Product = {
-  product: string; version: number; active: boolean; utility?: Record<string, unknown> | null;
-  provider_metadata?: Record<string, unknown>;
-  provider_product_id?: string | number; provider_cost_kobo?: number | null; selling_price_kobo?: number | null;
-  approved_provider_cost_kobo?: number | null; supplier_cost_changed?: boolean;
-  fee_kobo?: number; minimum_profit_kobo?: number; face_value_kobo?: number | null;
-  total_kobo?: number | null; gross_profit_kobo?: number | null; margin_bps?: number | null;
-  minimum_kobo?: number | null; maximum_kobo?: number | null; featured?: boolean; promotion_active?: boolean;
-  promotion_price_kobo?: number | null; promotion_starts_at?: string | null; promotion_expires_at?: string | null;
-  priced?: boolean; provider_available?: boolean | null; provider_disabled?: boolean; stale?: boolean;
-  purchase_available?: boolean; last_sync_at?: string | null;
-  provider_unavailable_reason?: string | null;
-};
-type Catalogue = {
-  products: Product[]; total: number; offset: number; limit: number; refreshed: boolean;
-  synced_at?: string | null; provider_status: Record<string, { status: string; error?: string | null }>;
-  categories: Category[];
-};
+import { PricingCatalogue, PricingProduct, requestPricingCatalogue } from "@/lib/pricing-catalogue";
+type Category = PricingCatalogue["categories"][number];
+type Product = PricingProduct;
+type Catalogue = PricingCatalogue;
 
 type BulkMode = "cost" | "fixed" | "percentage";
 type BulkPreviewRow = { row: Product; selling: number; expectedProfit: number; eligible: boolean; reason?: string };
@@ -62,8 +46,9 @@ export default function PricingPage() {
   const [network, setNetwork] = useState("all");
   const [planFilter, setPlanFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
+  const [catalogueError, setCatalogueError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, setEditing] = useState<Product | null>(null);
   const [history, setHistory] = useState<Product[]>([]);
@@ -125,14 +110,15 @@ export default function PricingPage() {
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
     setMessage("");
+    setCatalogueError("");
     try {
       const query = new URLSearchParams({ refresh: String(refresh), offset: "0", limit: "500" });
       if (refresh && category !== "all") query.set("category", category);
-      const result = await api<Catalogue>(`/admin/pricing/catalogue?${query}`);
+      const result = await requestPricingCatalogue(api, `/admin/pricing/catalogue?${query}`);
       setCatalogue(result);
       setSelected([]);
       if (refresh) {
-        const failed = Object.entries(result.provider_status).filter(([, status]) => status.status === "unavailable");
+        const failed = Object.entries(result.provider_status ?? {}).filter(([, status]) => status.status === "unavailable");
         const changedCosts = result.products.filter((product) => product.supplier_cost_changed).length;
         setMessage(failed.length
           ? `Catalogue checked. ${failed.length} provider catalogues could not be reached. Saved prices and product approvals were preserved.`
@@ -141,7 +127,10 @@ export default function PricingPage() {
             : "Catalogue refresh completed. Supplier costs are separate from approved customer selling prices.");
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load product pricing.");
+      const detail = error instanceof Error ? error.message : "Unable to load product pricing.";
+      setCatalogueError(/\b401\b|unauthori[sz]ed|session expired/i.test(detail)
+        ? "Your administrator session has expired. Sign in again to view product pricing."
+        : detail);
     } finally {
       setBusy(false);
     }
@@ -154,11 +143,11 @@ export default function PricingPage() {
   }, [load]);
 
   const stats = useMemo(() => ({
-    total: catalogue?.products.length ?? 0,
-    active: catalogue?.products.filter((row) => row.active).length ?? 0,
-    disabled: catalogue?.products.filter((row) => !row.active).length ?? 0,
-    featured: catalogue?.products.filter((row) => row.featured).length ?? 0,
-    unpriced: catalogue?.products.filter((row) => !row.priced).length ?? 0,
+    total: (catalogue?.products ?? []).length,
+    active: (catalogue?.products ?? []).filter((row) => row.active).length,
+    disabled: (catalogue?.products ?? []).filter((row) => !row.active).length,
+    featured: (catalogue?.products ?? []).filter((row) => row.featured).length,
+    unpriced: (catalogue?.products ?? []).filter((row) => !row.priced).length,
   }), [catalogue]);
 
   async function openEdit(product: Product) {
@@ -293,6 +282,12 @@ export default function PricingPage() {
       </header>
 
       {message && <p role="status" className="rounded-lg border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">{message}</p>}
+      {catalogueError && <div role="alert" className="rounded-lg border border-rose-300/25 bg-rose-300/5 px-4 py-3 text-sm text-rose-100">
+        <p>{catalogueError}</p>
+        {catalogueError.includes("session has expired") ? <a className="mt-2 inline-block underline" href="/login">Administrator sign in</a> :
+          <button className="mt-2 underline" disabled={busy} onClick={() => void load(false)}>Retry pricing catalogue</button>}
+      </div>}
+      {!catalogue && busy && <p role="status" className="rounded-lg border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/60">Loading saved pricing and provider status…</p>}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {[["Products", stats.total], ["Active", stats.active], ["Disabled", stats.disabled], ["Featured", stats.featured], ["Unpriced", stats.unpriced]].map(([title, value]) =>
           <article key={title} className="rounded-xl border border-white/10 bg-[#0d0f11] p-4"><p className="text-xs uppercase tracking-wide text-white/50">{title}</p><p className="mt-2 text-2xl font-semibold text-white">{value}</p></article>)}
@@ -308,7 +303,7 @@ export default function PricingPage() {
 
       <nav aria-label="Product categories" className="flex gap-2 overflow-x-auto pb-2">
         {categories.map(([id, name]) => {
-          const status = catalogue?.categories.find((item) => item.id === id);
+          const status = catalogue?.categories?.find((item) => item.id === id);
           return <button key={id} title={status?.reason} className={`shrink-0 rounded-full border px-3 py-2 text-xs ${category === id ? "border-amber-300 bg-amber-300 text-black" : "border-white/15 text-white/70 hover:border-amber-300/50"}`} onClick={() => setCategory(id)}>{name}{status?.status === "unavailable" && <span className="ml-2 text-rose-300">Unavailable</span>}{status?.purchase_enabled === false && status.status !== "unavailable" && <span className="ml-2 text-amber-300">Live purchases off</span>}</button>;
         })}
       </nav>
@@ -375,7 +370,7 @@ export default function PricingPage() {
                 <td className="p-3"><span className={row.stale ? "text-amber-300" : row.active ? "text-emerald-300" : "text-white/45"}>{row.stale ? "Stale catalogue" : row.active ? "Active pricing" : row.priced ? "Disabled" : "Needs pricing"}</span>{row.provider_disabled && <div className="text-xs text-rose-300">Provider disabled</div>}{row.provider_unavailable_reason && <div className="max-w-48 text-xs text-rose-300">{row.provider_unavailable_reason}</div>}</td>
                 <td className="p-3"><button className="text-amber-300 underline underline-offset-4" onClick={() => void openEdit(row)}>Manage price</button></td>
               </tr>)}
-              {!busy && rows.length === 0 && <tr><td colSpan={9} className="p-10 text-center text-white/50">No matching provider products or saved price versions.</td></tr>}
+              {!busy && catalogue && rows.length === 0 && <tr><td colSpan={9} className="p-10 text-center text-white/50">No matching provider products or saved price versions.</td></tr>}
               {busy && <tr><td colSpan={9} className="p-8 text-center text-white/50">Loading catalogue…</td></tr>}
             </tbody>
           </table>

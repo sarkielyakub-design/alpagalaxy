@@ -26,6 +26,9 @@ test("pricing page renders without hook initialization-order errors", () => {
   try {
     Module._load = function (request, parent, isMain) {
       if (request === "@/lib/api") return { api: async () => { throw new Error("API should only be called after mount"); } };
+      if (request === "@/lib/pricing-catalogue") return {
+        requestPricingCatalogue: async () => { throw new Error("API should only be called after mount"); },
+      };
       return originalLoad.call(this, request, parent, isMain);
     };
     pageModule._compile(compiled, filename);
@@ -35,5 +38,5 @@ test("pricing page renders without hook initialization-order errors", () => {
 
   const html = renderToString(React.createElement(pageModule.exports.default));
   assert.match(html, /Product pricing/);
-  assert.match(html, /Synchronize provider catalogues/);
+  assert.match(html, /Loading saved pricing and provider status/);
 });
