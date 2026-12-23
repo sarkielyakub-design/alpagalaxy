@@ -4,10 +4,12 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { customerApi } from "@/lib/customer-api";
 
 type Identity = { id: string; has_transaction_pin: boolean };
-type PaymentMethods = { paystack: { checkout: boolean; dedicated: boolean }; topify: { reason: string } };
+type PaymentMethods = { paystack: { checkout: boolean; dedicated: boolean }; topify: { reason: string; sandbox_provisioning_available?: boolean } };
 type Capabilities = { ngn_wallet_status: string; bank_account_management_eligible: boolean };
 type Balance = { available_kobo: string; held_deposits_kobo: string };
 type Account = { status: string; account_number?: string; account_name?: string; bank_name?: string };
+type TopifyAccount = { provider: string; mode: string; bank_name: string; account_name: string; account_number: string; status: string };
+type TopifyDeposit = { reference: string; amount_kobo: number; fee_kobo: number; net_kobo: number; status: string; created_at: string };
 type Bank = { name: string; code: string };
 type Resolved = { account_name: string; bank_code: string; account_number: string };
 type Beneficiary = { id: string; bank_name: string; account_last4: string; account_name: string; status: string };
@@ -78,6 +80,8 @@ export default function WalletPage() {
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [balance, setBalance] = useState<Balance>();
   const [account, setAccount] = useState<Account>();
+  const [topifyAccounts, setTopifyAccounts] = useState<TopifyAccount[]>([]);
+  const [topifyDeposits, setTopifyDeposits] = useState<TopifyDeposit[]>([]);
   const [banks, setBanks] = useState<Bank[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
@@ -105,6 +109,8 @@ export default function WalletPage() {
       }).catch(() => setBalanceError(true)),
       customerApi<Deposit[]>("/paystack/deposits").then(setDeposits),
       customerApi<Withdrawal[]>("/paystack/withdrawals").then(setWithdrawals),
+      customerApi<TopifyAccount[]>("/payments/topify/virtual-accounts").then(setTopifyAccounts),
+      customerApi<TopifyDeposit[]>("/payments/topify/deposits").then(setTopifyDeposits),
     ]);
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -236,7 +242,26 @@ export default function WalletPage() {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panel + " space-y-3"}>
         <h2 className="text-lg font-semibold">Add money</h2>
-        {methods && <p>Topify bank transfer · {methods.topify.reason.replaceAll('_', ' ')}</p>}
+        <div className="space-y-2 border-b border-white/10 pb-3">
+          <h3 className="font-semibold">Topify bank transfer</h3>
+          <p className="text-sm text-zinc-400">{methods?.topify.sandbox_provisioning_available
+            ? "Sandbox account provisioning is available for integration testing. No live Topify accounts or deposits are enabled."
+            : (methods?.topify.reason ?? "Provider availability is being checked.").replaceAll("_", " ")}</p>
+          {methods?.topify.sandbox_provisioning_available && topifyAccounts.length === 0 && <button className={button} disabled={busy || !approved}
+            onClick={() => void run(async () => {
+              setTopifyAccounts(await post<TopifyAccount[]>("/payments/topify/virtual-account/provision"));
+              await refresh();
+            })}>Request sandbox bank account</button>}
+          {topifyAccounts.map(item => <div key={item.account_number} className="rounded-lg border border-white/10 p-3 text-sm">
+            <p>{item.bank_name} · {item.account_name} · {item.status}</p>
+            <p className="break-all">{item.account_number}</p>
+            <button className={button} onClick={() => void navigator.clipboard.writeText(item.account_number)}>Copy account number</button>
+            <p className="mt-1 text-xs text-zinc-500">Topify test-mode account. Do not send real funds.</p>
+          </div>)}
+          {topifyDeposits.map(item => <p key={item.reference} className="break-all text-sm">
+            Topify · {money(item.net_kobo)} net · {item.status.replaceAll("_", " ")} · {item.reference}
+          </p>)}
+        </div>
         <p className="text-sm text-zinc-400">Paystack virtual account · {account?.status.replaceAll("_", " ") ?? "Unavailable"}</p>
         {account?.account_number && <p>{account.bank_name} · {account.account_number} · {account.account_name}</p>}
         {methods?.paystack.dedicated && account?.status !== "active" && <button className={button} disabled={busy} onClick={() => void run(async () => {

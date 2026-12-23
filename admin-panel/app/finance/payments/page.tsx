@@ -10,6 +10,7 @@ type Report = {
 };
 type Job = {user_id: string; mode: string; status: string; attempts: number; next_attempt: string};
 type TopifyEvent = {reference: string; amount_kobo: number; fee_kobo: number; received_at: string};
+type TopifyDeposit = {reference: string; customer_id: string | null; amount_kobo: number; fee_kobo: number; status: string; attempts: number};
 type ProviderStatus = {
   paystack: {mode: string | null; enabled: boolean; credential_configured: boolean; credential_valid_format: boolean;
     public_key_configured: boolean; webhook_verification_configured: boolean; merchant_verification: string;
@@ -19,24 +20,34 @@ type ProviderStatus = {
     merchant_verification: string; settlement_verification: string; api_connectivity: string;
     dedicated_account_availability: string; quarantined_events: number; last_signed_event_at: string | null};
 };
+type ProbeResult = {
+  paystack: {connectivity: string; credential_acceptance: string; merchant_entitlement: string};
+  topify: {connectivity: string; credential_acceptance: string; merchant_entitlement: string};
+  live_operations_enabled: boolean;
+};
 
 export default function PaymentsAdmin() {
   const [report, setReport] = useState<Report>();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [events, setEvents] = useState<TopifyEvent[]>([]);
+  const [topifyDeposits, setTopifyDeposits] = useState<TopifyDeposit[]>([]);
   const [status, setStatus] = useState<ProviderStatus>();
+  const [probe, setProbe] = useState<ProbeResult>();
+  const [probing, setProbing] = useState(false);
   const [message, setMessage] = useState('');
   const refresh = useCallback(async () => {
-    const [report, jobs, events, status] = await Promise.all([
+    const [report, jobs, events, status, deposits] = await Promise.all([
       api<Report>('/admin/payments/capabilities'),
       api<Job[]>('/admin/payments/provisioning'),
       api<TopifyEvent[]>('/admin/payments/topify/events'),
       api<ProviderStatus>('/admin/payments/status'),
+      api<TopifyDeposit[]>('/admin/payments/topify/deposits'),
     ]);
     setReport(report);
     setJobs(jobs);
     setEvents(events);
     setStatus(status);
+    setTopifyDeposits(deposits);
   }, []);
   useEffect(() => { void refresh().catch(error => setMessage(error.message)); }, [refresh]);
   return <div className="space-y-5">
@@ -58,6 +69,17 @@ export default function PaymentsAdmin() {
     {status && <section className="rounded-xl border border-zinc-700 p-4">
       <h2 className="mb-3 text-lg font-semibold text-amber-200">Provider configuration and operational status</h2>
       <p className="mb-3 text-sm text-zinc-400">Credential values are never returned here. API connectivity and merchant entitlements are not inferred from configured keys.</p>
+      <button disabled={probing} onClick={() => {
+        setProbing(true); setMessage('');
+        void api<ProbeResult>('/admin/payments/probe', {method: 'POST'})
+          .then(result => { setProbe(result); setMessage('Read-only provider probes completed. Entitlement remains unconfirmed.'); })
+          .catch(error => setMessage(error.message))
+          .finally(() => setProbing(false));
+      }}>{probing ? 'Checking test connections…' : 'Check configured test connections'}</button>
+      {probe && <p role="status" className="mt-2 text-sm text-zinc-300">
+        Read-only results · Paystack {probe.paystack.connectivity.replaceAll('_', ' ')} · Topify {probe.topify.connectivity.replaceAll('_', ' ')} ·
+        merchant entitlements remain unconfirmed; live operations {probe.live_operations_enabled ? 'enabled' : 'disabled'}.
+      </p>}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1 rounded-lg bg-zinc-900 p-3">
           <h3 className="font-semibold">Paystack</h3>
@@ -90,10 +112,20 @@ export default function PaymentsAdmin() {
       {events.length === 0 && <p>No signed charge events.</p>}
       {events.map((row, index) => <p key={row.reference + index} className="break-all">
         {row.reference} · {row.amount_kobo} kobo gross · {row.fee_kobo} kobo fee{' '}
-        <button onClick={() => void api<{amount_and_fee_match: boolean}>('/admin/payments/topify/events/' + encodeURIComponent(row.reference) + '/verify')
-          .then(result => setMessage(result.amount_and_fee_match ? 'Amount and fee match. Settlement review remains pending.' : 'Topify did not confirm the recorded amount and fee.'))
+        <button onClick={() => void api<{status: string; credited: boolean}>('/admin/payments/topify/events/' + encodeURIComponent(row.reference) + '/verify', {method: 'POST'})
+          .then(result => setMessage(`Topify reconciliation status: ${result.status}.`))
           .catch(error => setMessage(error.message))}>Verify</button>
       </p>)}
+    </section>
+    <section className="space-y-2">
+      <h2>Topify deposit reconciliation</h2>
+      {topifyDeposits.length === 0 && <p>No Topify deposits recorded.</p>}
+      {topifyDeposits.map(row => <div key={row.reference} className="flex flex-wrap items-center gap-2 border-b border-zinc-800 py-2">
+        <span className="break-all">{row.reference} · customer {row.customer_id ?? 'unmatched'} · {row.amount_kobo} kobo gross · {row.fee_kobo} kobo fee · {row.status} · {row.attempts} checks</span>
+        {['pending_verification', 'verified_hold'].includes(row.status) && <button onClick={() => void api<{status: string; credited: boolean}>(
+          '/admin/payments/topify/events/' + encodeURIComponent(row.reference) + '/verify', {method: 'POST'}
+        ).then(result => setMessage(`Topify reconciliation status: ${result.status}.`)).catch(error => setMessage(error.message))}>Verify and reconcile</button>}
+      </div>)}
     </section>
   </div>;
 }
