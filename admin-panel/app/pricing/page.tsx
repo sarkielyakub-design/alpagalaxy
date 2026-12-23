@@ -259,6 +259,15 @@ export default function PricingPage() {
     }
   }
 
+  async function acknowledgeCatalogueAlert(id: number) {
+    try {
+      await api(`/admin/pricing/catalogue/alerts/${id}/read`, { method: "POST" });
+      await load(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to acknowledge supplier cost alert.");
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4 border-b border-amber-300/15 pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -293,6 +302,14 @@ export default function PricingPage() {
           {status.error && <p className="mt-1 text-white/50">{status.error}</p>}
         </div>)}
       </section>}
+      {catalogue?.alerts && catalogue.alerts.length > 0 && <section aria-label="Supplier cost alerts" className="space-y-2 rounded-xl border border-rose-300/25 bg-rose-300/5 p-4">
+        <h2 className="text-sm font-semibold text-rose-200">Supplier cost changes require review</h2>
+        {catalogue.alerts.map((alert) => <article key={alert.id} className="flex flex-col gap-2 border-t border-rose-300/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0"><p className="text-sm text-white">{alert.title} · {alert.product}</p><p className="mt-1 text-xs text-white/60">Supplier cost changed from {money(alert.old_supplier_cost_kobo)} to {money(alert.new_supplier_cost_kobo)}. Approved selling price is {money(alert.approved_selling_price_kobo)}. Purchases below the current supplier cost plus profit floor are paused.</p></div>
+          <button className={button} onClick={() => void acknowledgeCatalogueAlert(alert.id)}>Mark reviewed</button>
+        </article>)}
+      </section>}
+      {catalogue?.last_successful_sync_at && <p className="text-xs text-white/45">Last complete supplier synchronization {new Date(catalogue.last_successful_sync_at).toLocaleString()}</p>}
       <p className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/60">Catalogue and price-version management do not initiate purchases. Live purchase availability is reported by the backend for each service.</p>
 
       <nav aria-label="Product categories" className="flex gap-2 overflow-x-auto pb-2">

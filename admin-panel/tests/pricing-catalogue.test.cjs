@@ -52,7 +52,39 @@ test("reports provider failures and preserves prior catalogue wording", () => {
     products: [], total: 0, offset: 0, limit: 500, refreshed: true,
     provider_status: { data: { status: "unavailable", error: "Catalogue refresh failed." } },
   });
-  assert.match(pricingRefreshMessage(failed), /refresh incomplete.*1 provider catalogue/i);
+  assert.match(pricingRefreshMessage(failed), /refresh partially completed.*1 provider catalogue/i);
+});
+
+test("reports durable synchronization counts, partial provider failures, and saved price preservation", () => {
+  const { normalizePricingCatalogue, pricingRefreshMessage } = loadCatalogueModule();
+  const partial = normalizePricingCatalogue({
+    products: [{ product: "bigisub.data.1", version: 2, active: true, priced: true }],
+    total: 1, refreshed: true,
+    provider_status: { data: { status: "unavailable", error: "Catalogue refresh failed." } },
+    sync_result: { status: "partial", products_retrieved: 4, products_created: 2, products_updated: 1,
+      products_unchanged: 1, products_unavailable: 3, products_awaiting_pricing: 2,
+      provider_errors: { data: "Catalogue refresh failed." }, supplier_cost_changes: [] },
+  });
+  const message = pricingRefreshMessage(partial);
+  assert.match(message, /partially completed/i);
+  assert.match(message, /4 products retrieved, 2 new, 1 updated, 1 unchanged/i);
+  assert.match(message, /approved prices were preserved/i);
+});
+
+test("shows exact unavailable and cost-change counts from the persisted sync report", () => {
+  const { normalizePricingCatalogue, pricingRefreshMessage } = loadCatalogueModule();
+  const result = normalizePricingCatalogue({
+    products: [{ product: "bigisub.data.1", version: 1, active: false, priced: false }],
+    total: 1, refreshed: true, provider_status: { data: { status: "available", error: null } },
+    sync_result: { status: "success", products_retrieved: 409, products_created: 409, products_updated: 0,
+      products_unchanged: 0, products_unavailable: 12, products_awaiting_pricing: 409,
+      provider_errors: {}, supplier_cost_changes: [{ product: "bigisub.data.1", previous_cost_kobo: 100,
+        current_cost_kobo: 125, approved_selling_price_kobo: 110, requires_review: true }] },
+  });
+  const message = pricingRefreshMessage(result);
+  assert.match(message, /409 products retrieved, 409 new/i);
+  assert.match(message, /409 await pricing, 12 are unavailable/i);
+  assert.match(message, /1 supplier cost change\(s\) need review/i);
 });
 
 test("supports legacy product-array responses, including the production empty-array response", () => {
