@@ -64,3 +64,28 @@ export function normalizePricingCatalogue(value: unknown): PricingCatalogue {
 export async function requestPricingCatalogue<T>(request: (path: string) => Promise<T>, path: string): Promise<PricingCatalogue> {
   return normalizePricingCatalogue(await request(path));
 }
+
+/** Describe the result the API actually returned. A successful HTTP response
+ * alone does not prove that a supplier catalogue was fetched or synchronized.
+ */
+export function pricingRefreshMessage(result: PricingCatalogue): string {
+  const products = result.total;
+  const failures = Object.values(result.provider_status).filter((status) => status.status === "unavailable").length;
+
+  if (!result.refreshed) {
+    return products === 0
+      ? "The backend returned zero saved products and did not confirm a supplier refresh. No catalogue synchronization was recorded."
+      : `The backend returned ${products} saved product(s), but did not confirm a supplier refresh.`;
+  }
+  if (failures > 0) {
+    return `Supplier refresh incomplete. ${failures} provider catalogue(s) failed; saved products and approved prices were preserved.`;
+  }
+  if (products === 0) {
+    return "Supplier refresh returned zero products. No product or price changes were made; check the provider response before treating this as synchronized.";
+  }
+
+  const awaitingPricing = result.products.filter((product) => !product.priced).length;
+  const unavailable = result.products.filter((product) => product.provider_available === false).length;
+  const changedCosts = result.products.filter((product) => product.supplier_cost_changed).length;
+  return `Supplier refresh returned ${products} product(s). ${awaitingPricing} await pricing, ${unavailable} are unavailable, and ${changedCosts} supplier cost(s) differ from approved versions. Selling prices were preserved.`;
+}

@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { PricingCatalogue, PricingProduct, requestPricingCatalogue } from "@/lib/pricing-catalogue";
+import { PricingCatalogue, PricingProduct, pricingRefreshMessage, requestPricingCatalogue } from "@/lib/pricing-catalogue";
 type Category = PricingCatalogue["categories"][number];
 type Product = PricingProduct;
 type Catalogue = PricingCatalogue;
@@ -118,13 +118,7 @@ export default function PricingPage() {
       setCatalogue(result);
       setSelected([]);
       if (refresh) {
-        const failed = Object.entries(result.provider_status ?? {}).filter(([, status]) => status.status === "unavailable");
-        const changedCosts = result.products.filter((product) => product.supplier_cost_changed).length;
-        setMessage(failed.length
-          ? `Catalogue checked. ${failed.length} provider catalogues could not be reached. Saved prices and product approvals were preserved.`
-          : changedCosts
-            ? `${changedCosts} supplier cost(s) changed. Review them before publishing a new selling-price version.`
-            : "Catalogue refresh completed. Supplier costs are separate from approved customer selling prices.");
+        setMessage(pricingRefreshMessage(result));
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Unable to load product pricing.";

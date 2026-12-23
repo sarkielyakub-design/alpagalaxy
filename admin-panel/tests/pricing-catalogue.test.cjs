@@ -34,6 +34,27 @@ test("accepts a valid empty catalogue as an empty state", () => {
   assert.equal(result.total, 0);
 });
 
+test("does not report synchronization success for an empty or legacy catalogue response", () => {
+  const { normalizePricingCatalogue, pricingRefreshMessage } = loadCatalogueModule();
+  const legacyEmpty = normalizePricingCatalogue([]);
+  assert.match(pricingRefreshMessage(legacyEmpty), /zero saved products.*did not confirm a supplier refresh/i);
+
+  const emptyRefresh = normalizePricingCatalogue({
+    products: [], total: 0, offset: 0, limit: 500, refreshed: true,
+    provider_status: { data: { status: "available", error: null } },
+  });
+  assert.match(pricingRefreshMessage(emptyRefresh), /returned zero products/i);
+});
+
+test("reports provider failures and preserves prior catalogue wording", () => {
+  const { normalizePricingCatalogue, pricingRefreshMessage } = loadCatalogueModule();
+  const failed = normalizePricingCatalogue({
+    products: [], total: 0, offset: 0, limit: 500, refreshed: true,
+    provider_status: { data: { status: "unavailable", error: "Catalogue refresh failed." } },
+  });
+  assert.match(pricingRefreshMessage(failed), /refresh incomplete.*1 provider catalogue/i);
+});
+
 test("supports legacy product-array responses, including the production empty-array response", () => {
   const { normalizePricingCatalogue } = loadCatalogueModule();
   assert.equal(normalizePricingCatalogue([]).products.length, 0);
