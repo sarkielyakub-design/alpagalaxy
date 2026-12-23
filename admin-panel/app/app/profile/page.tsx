@@ -95,7 +95,7 @@ export default function ProfilePage() {
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Verification center">
         <Info label="Account security" value={capabilities?.account_status ?? 'Unavailable'} />
         <Link href="/app/wallet"><Info label="NGN wallet verification" value={capabilities?.ngn_wallet_status.replaceAll('_', ' ') ?? 'Unavailable'} /></Link>
-        <Link href="/app/changenow"><Info label="Cryptocurrency verification" value={capabilities?.crypto_verification_status.replaceAll('_', ' ') ?? 'Unavailable'} /></Link>
+        <Link href="/app/verification"><Info label="Cryptocurrency verification" value={capabilities?.crypto_verification_status.replaceAll('_', ' ') ?? 'Unavailable'} /></Link>
       </section>
       <Link href="/app/profile/pin-recovery" className="text-amber-300">Forgot transaction PIN</Link>
       {user && (
@@ -146,7 +146,7 @@ export default function ProfilePage() {
         </form>
       </section>
       <nav className="flex flex-wrap gap-4 text-amber-300">
-        <Link href="/app/wallet">Manage BytID verification</Link>
+        <Link href="/app/verification">Manage BytID verification</Link>
         <Link href="/account/forgot-password">Reset password</Link>
         <Link href="/app/notifications">Notification preferences and security activity</Link>
       </nav>
