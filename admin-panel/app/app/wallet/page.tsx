@@ -5,7 +5,7 @@ import { customerApi } from "@/lib/customer-api";
 
 type Identity = { id: string; has_transaction_pin: boolean };
 type PaymentMethods = { paystack: { checkout: boolean; dedicated: boolean }; topify: { reason: string; sandbox_provisioning_available?: boolean } };
-type Capabilities = { ngn_wallet_status: string; bank_account_management_eligible: boolean };
+type Capabilities = { ngn_wallet_status: string; ngn_wallet_eligible?: boolean; ngn_bytid_required?: boolean; bank_account_management_eligible: boolean };
 type Balance = { available_kobo: string; held_deposits_kobo: string };
 type Account = { status: string; account_number?: string; account_name?: string; bank_name?: string };
 type TopifyAccount = { provider: string; mode: string; bank_name: string; account_name: string; account_number: string; status: string };
@@ -25,7 +25,8 @@ const input = "mt-1 block w-full rounded-lg border border-white/20 bg-black p-2"
 const button = "rounded-lg border border-amber-300/50 px-3 py-2 font-semibold text-amber-200 disabled:opacity-50";
 const reasons: Record<string, string> = {
   configuration_unavailable: "Withdrawal terms are unavailable.", withdrawals_disabled: "Withdrawals are currently disabled.",
-  ngn_verification_required: "Independent NGN wallet verification is required.", beneficiary_ineligible: "Beneficiary ownership review is required.",
+  ngn_eligibility_required: "NGN wallet eligibility requirements are not satisfied.",
+  ngn_verification_required: "NGN wallet eligibility requirements are not satisfied.", beneficiary_ineligible: "Beneficiary ownership review is required.",
   pin_required: "Set your transaction PIN.", pin_locked: "Your transaction PIN is temporarily locked.",
   wallet_unavailable: "The wallet is unavailable.", amount_outside_limits: "Amount is outside the withdrawal limits.",
   daily_limit_exceeded: "Amount exceeds the remaining daily allowance.", insufficient_balance: "Insufficient spendable balance.",
@@ -96,7 +97,7 @@ export default function WalletPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [balanceError, setBalanceError] = useState(false);
-  const approved = capabilities?.ngn_wallet_status === "approved";
+  const approved = capabilities?.ngn_wallet_eligible ?? capabilities?.ngn_wallet_status === "approved";
   const checkoutUrl = trusted(deposit?.authorization_url, "https://checkout.paystack.com");
 
   const refresh = useCallback(async () => {
@@ -238,7 +239,7 @@ export default function WalletPage() {
       <div className={panel}><h2>Held deposits</h2><p className="mt-2 text-xl font-semibold">{money(balance.held_deposits_kobo)}</p></div>
     </div> : <p role="status">{balanceError ? "Wallet balances are temporarily unavailable." : "Loading wallet balances…"}</p>}
     <section className={panel + " space-y-2"}>
-      <h2 className="text-lg font-semibold">NGN wallet verification</h2><p className="capitalize">{capabilities?.ngn_wallet_status.replaceAll("_", " ") ?? "Status unavailable"}</p>{!approved && <p>Contact support to review your NGN wallet eligibility. You can still manage bank beneficiaries.</p>}</section>
+      <h2 className="text-lg font-semibold">NGN wallet eligibility</h2><p className="capitalize">{capabilities?.ngn_wallet_status.replaceAll("_", " ") ?? "Status unavailable"}</p>{!approved && <p>{capabilities?.ngn_bytid_required ? "BytID verification is required by the current NGN policy. Your cryptocurrency status remains separate." : "Your NGN wallet is restricted or under review. Contact support to review eligibility. Bank account management remains available where permitted."}</p>}</section>
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panel + " space-y-3"}>
         <h2 className="text-lg font-semibold">Add money</h2>

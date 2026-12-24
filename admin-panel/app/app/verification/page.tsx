@@ -116,6 +116,8 @@ export default function VerificationPage() {
         <h2 className="font-semibold">Service eligibility</h2>
         {loading ? <p className="mt-3 text-sm text-zinc-400">Loading current account capabilities…</p> : (
           <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Capability label="NGN wallet eligibility" enabled={capabilities?.ngn_wallet_eligible} />
+            <Capability label="NGN services without BytID" enabled={capabilities?.ngn_bytid_required === undefined ? undefined : !capabilities.ngn_bytid_required} />
             <Capability label="NGN deposits" enabled={capabilities?.deposit_eligible} />
             <Capability label="NGN withdrawals" enabled={capabilities?.withdrawal_eligible} />
             <Capability label="Bank account management" enabled={capabilities?.bank_account_management_eligible} />

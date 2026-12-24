@@ -1,6 +1,7 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 
 import {
   Badge,
@@ -182,9 +183,7 @@ export default function Settings() {
             leading-6
             text-zinc-500
           ">
-            The supplied FastAPI backend does not
-            currently expose administrator CRUD
-            endpoints for these configuration areas.
+            Policy changes below are enforced by FastAPI and written to the administrative audit log. Other configuration controls remain unavailable until their backend APIs are implemented.
           </p>
 
           <div className="
@@ -202,10 +201,7 @@ export default function Settings() {
               description="No fee configuration endpoint exposed."
             />
 
-            <Unavailable
-              title="Application settings"
-              description="No application settings CRUD endpoint exposed."
-            />
+            <NgnVerificationPolicy />
 
             <Unavailable
               title="Notification templates"
@@ -388,6 +384,62 @@ export default function Settings() {
 
     </div>
   );
+}
+
+function NgnVerificationPolicy() {
+  const [required, setRequired] = useState<boolean>();
+  const [locked, setLocked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void api<{ngn_bytid_required: boolean; deployment_requirement_locked: boolean}>(
+      '/admin/settings/ngn-verification-policy',
+    ).then(value => {
+      if (!active) return;
+      setRequired(value.ngn_bytid_required);
+      setLocked(value.deployment_requirement_locked);
+    }).catch(problem => {
+      if (active) setError(problem instanceof Error ? problem.message : 'Policy status unavailable.');
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function save() {
+    if (required === undefined || busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const next = !required;
+      const result = await api<{ngn_bytid_required: boolean; deployment_requirement_locked: boolean}>(
+        '/admin/settings/ngn-verification-policy',
+        {method: 'PATCH', body: JSON.stringify({require_bytid: next})},
+      );
+      setRequired(result.ngn_bytid_required);
+      setLocked(result.deployment_requirement_locked);
+      setNotice('Policy updated and recorded in the administrative audit log.');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Policy update failed.');
+    } finally { setBusy(false); }
+  }
+
+  return <section className="rounded-xl border border-line bg-black/20 p-4">
+    <h3 className="text-sm font-semibold text-white">NGN BytID requirement</h3>
+    <p className="mt-2 text-xs leading-5 text-zinc-400">
+      {required === undefined ? 'Loading audited policy…' : required
+        ? 'BytID is required for NGN services by the current policy.'
+        : 'BytID is not required for ordinary NGN services. Crypto services retain their separate verification requirement.'}
+    </p>
+    <p className="mt-2 text-xs text-zinc-500">Provider and regulatory checks remain enforced.</p>
+    {error && <p role="alert" className="mt-2 text-xs text-red-300">{error}</p>}
+    {notice && <p role="status" className="mt-2 text-xs text-emerald-300">{notice}</p>}
+    <button type="button" disabled={required === undefined || locked || busy} onClick={() => void save()}
+      className="mt-3 rounded-lg border border-amber-300/50 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50">
+      {busy ? 'Saving…' : required ? 'Allow NGN services without BytID' : 'Require BytID for NGN services'}
+    </button>
+    {locked && <p className="mt-2 text-xs text-amber-300">A deployment requirement locks this setting.</p>}
+  </section>;
 }
 
 /* ==========================================
