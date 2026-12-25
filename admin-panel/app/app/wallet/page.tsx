@@ -2,9 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { customerApi } from "@/lib/customer-api";
+import { redirectToPaystackCheckout } from "@/lib/paystack-checkout";
 
 type Identity = { id: string; has_transaction_pin: boolean };
-type PaymentMethods = { paystack: { checkout: boolean; dedicated: boolean }; topify: { reason: string; sandbox_provisioning_available?: boolean } };
+type PaymentMethods = { paystack: { mode: "live" | "test" | null; checkout: boolean; dedicated: boolean;
+  reason?: string | null; dedicated_reason?: string | null; minimum_kobo?: number; maximum_kobo?: number };
+  topify: { reason: string; sandbox_provisioning_available?: boolean } };
 type Capabilities = { ngn_wallet_status: string; ngn_wallet_eligible?: boolean; ngn_bytid_required?: boolean; bank_account_management_eligible: boolean };
 type Balance = { available_kobo: string; held_deposits_kobo: string };
 type Account = { status: string; account_number?: string; account_name?: string; bank_name?: string };
@@ -57,6 +60,23 @@ function trusted(value: string | null | undefined, origin: string) {
   }
 }
 
+function paymentReason(reason: string | null | undefined) {
+  return ({
+    provider_disabled_by_configuration: "Paystack is disabled by the backend payment configuration.",
+    provider_credentials_unavailable: "Paystack credentials are unavailable to the backend.",
+    provider_configuration_invalid: "Paystack configuration requires administrator review.",
+    hosted_live_credentials_required: "Production checkout requires approved live Paystack credentials.",
+    live_credentials_not_verified: "Live Paystack credentials have not been verified.",
+    live_operations_disabled: "Live Paystack checkout is disabled by the backend.",
+    merchant_entitlement_not_confirmed: "This Paystack capability has not been confirmed for the merchant.",
+    ngn_eligibility_required: "NGN wallet eligibility requirements must be satisfied first.",
+    ngn_verification_required: "NGN wallet verification requirements must be satisfied first.",
+    dedicated_accounts_disabled: "Paystack dedicated accounts are disabled by the backend.",
+    dedicated_account_bank_not_configured: "A supported Paystack virtual-account bank is not configured.",
+    provider_unavailable: "Paystack is currently unavailable.",
+  } as Record<string, string>)[reason ?? ""] ?? "Availability is controlled by the payment backend.";
+}
+
 function post<T>(path: string, body?: object, key?: string) {
   return customerApi<T>(path, {
     method: "POST", body: body && JSON.stringify(body), headers: key ? { "Idempotency-Key": key } : undefined,
@@ -86,6 +106,7 @@ export default function WalletPage() {
   const [banks, setBanks] = useState<Bank[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
+  const [checkoutPopup, setCheckoutPopup] = useState<{ popup: Window; reference: string } | null>(null);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [bank, setBank] = useState("");
   const [number, setNumber] = useState("");
@@ -125,6 +146,24 @@ export default function WalletPage() {
   }, []);
   useEffect(() => { void refreshPaystack(); }, [refreshPaystack]);
 
+  useEffect(() => {
+    if (!checkoutPopup) return;
+    const timer = window.setInterval(() => {
+      if (!checkoutPopup.popup.closed) return;
+      window.clearInterval(timer);
+      setCheckoutPopup(null);
+      void customerApi<Deposit>(`/paystack/deposit/verify/${encodeURIComponent(checkoutPopup.reference)}`)
+        .then((result) => {
+          setDeposit(result);
+          return refresh();
+        })
+        .catch((problem) => {
+          setError(problem instanceof Error ? problem.message : "Payment status is awaiting backend verification.");
+        });
+    }, 600);
+    return () => window.clearInterval(timer);
+  }, [checkoutPopup, refresh]);
+
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true); setError("");
@@ -142,13 +181,40 @@ export default function WalletPage() {
     void run(async () => {
       if (!user || !approved || !methods?.paystack.checkout) return;
       const amount = kobo(form.get("amount"));
+      // Open a blank tab synchronously from the user's click. The navigation
+      // target is replaced only after the authenticated backend returns its
+      // real, origin-validated Paystack authorization URL.
+      const checkoutWindow = window.open("about:blank", "_blank");
+      if (checkoutWindow) checkoutWindow.opener = null;
       const scope = depositScope();
-      const result = await post<Deposit>("/paystack/deposit/initialize",
-        { amount_kobo: amount }, getKey(scope, amount));
-      const attempt = JSON.parse(sessionStorage.getItem(scope) ?? "{}");
-      sessionStorage.setItem(scope, JSON.stringify({ ...attempt, reference: result.reference }));
-      setDeposit(result);
-      await refresh();
+      try {
+        const result = await post<Deposit>("/paystack/deposit/initialize",
+          { amount_kobo: amount }, getKey(scope, amount));
+        const attempt = JSON.parse(sessionStorage.getItem(scope) ?? "{}");
+        sessionStorage.setItem(scope, JSON.stringify({ ...attempt, reference: result.reference }));
+        setDeposit(result);
+        const redirected = result.status === "pending" && redirectToPaystackCheckout(
+          result.authorization_url,
+          (authorizationUrl) => {
+            if (checkoutWindow && !checkoutWindow.closed) {
+              checkoutWindow.location.replace(authorizationUrl);
+            } else {
+              window.location.assign(authorizationUrl);
+            }
+          },
+        );
+        if (redirected && checkoutWindow && !checkoutWindow.closed) {
+          setCheckoutPopup({ popup: checkoutWindow, reference: result.reference });
+        }
+        if (!redirected) {
+          checkoutWindow?.close();
+          if (result.status === "pending") setError("Paystack did not return a valid secure checkout link. Verify this deposit before retrying.");
+        }
+        await refresh();
+      } catch (problem) {
+        checkoutWindow?.close();
+        throw problem;
+      }
     });
   }
 
@@ -263,14 +329,18 @@ export default function WalletPage() {
             Topify · {money(item.net_kobo)} net · {item.status.replaceAll("_", " ")} · {item.reference}
           </p>)}
         </div>
+        <p className="text-sm text-zinc-400">Paystack Checkout · {methods?.paystack.checkout
+          ? methods.paystack.mode === "test" ? "Sandbox mode" : "Available"
+          : paymentReason(methods?.paystack.reason)}</p>
         <p className="text-sm text-zinc-400">Paystack virtual account · {account?.status.replaceAll("_", " ") ?? "Unavailable"}</p>
+        {!methods?.paystack.dedicated && <p className="text-sm text-zinc-400">{paymentReason(methods?.paystack.dedicated_reason)}</p>}
         {account?.account_number && <p>{account.bank_name} · {account.account_number} · {account.account_name}</p>}
         {methods?.paystack.dedicated && account?.status !== "active" && <button className={button} disabled={busy} onClick={() => void run(async () => {
           setAccount(await post<Account>("/paystack/virtual-account"));
         })}>Request virtual account</button>}
         <form onSubmit={startDeposit} className="space-y-2">
           <label className="block">Deposit amount in NGN<input className={input} inputMode="decimal" name="amount" required /></label>
-          <button className={button} disabled={busy || !methods?.paystack.checkout || !user}>Prepare Paystack checkout</button>
+          <button className={button} disabled={busy || !methods?.paystack.checkout || !user}>Continue to Paystack checkout</button>
         </form>
         {checkoutUrl && deposit?.status === "pending" && <a className="block text-amber-300" href={checkoutUrl} target="_blank" rel="noreferrer">Open secure Paystack checkout</a>}
         {deposit && <div className="border-t border-white/10 pt-3">
