@@ -17,6 +17,34 @@ function loadCatalogueModule() {
   return loaded.exports;
 }
 
+function loadTypeScriptModule(relativePath) {
+  const filename = path.resolve(__dirname, "..", relativePath);
+  const compiled = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const loaded = new Module(filename, module);
+  loaded.filename = filename;
+  loaded.paths = Module._nodeModulePaths(path.dirname(filename));
+  loaded._compile(compiled, filename);
+  return loaded.exports;
+}
+
+test("keeps optional supplier and selling prices blank for new catalogue items", () => {
+  const { pricingFieldInitialValue } = loadTypeScriptModule("lib/pricing-form.ts");
+  const unpriced = { provider_cost_kobo: null, selling_price_kobo: null, minimum_kobo: null, maximum_kobo: null, face_value_kobo: 2500 };
+  assert.equal(pricingFieldInitialValue("provider_cost_kobo", unpriced), "");
+  assert.equal(pricingFieldInitialValue("selling_price_kobo", unpriced), "");
+  assert.equal(pricingFieldInitialValue("minimum_kobo", unpriced), 2500);
+  assert.equal(pricingFieldInitialValue("maximum_kobo", unpriced), 2500);
+  assert.equal(pricingFieldInitialValue("fee_kobo", unpriced), 0);
+});
+
+test("formats FastAPI validation details into readable admin errors", () => {
+  const { formatApiDetail } = loadTypeScriptModule("lib/api.ts");
+  assert.equal(formatApiDetail([{ loc: ["body", "selling_price_kobo"], msg: "Fixed prices must be positive." }]),
+    "body.selling_price_kobo: Fixed prices must be positive.");
+});
+
 test("normalizes valid catalogue and tolerates missing optional metadata", () => {
   const { normalizePricingCatalogue } = loadCatalogueModule();
   const result = normalizePricingCatalogue({

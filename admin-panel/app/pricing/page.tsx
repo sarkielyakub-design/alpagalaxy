@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { PricingCatalogue, PricingProduct, pricingRefreshMessage, requestPricingCatalogue } from "@/lib/pricing-catalogue";
+import { pricingFieldInitialValue } from "@/lib/pricing-form";
 type Category = PricingCatalogue["categories"][number];
 type Product = PricingProduct;
 type Catalogue = PricingCatalogue;
@@ -394,7 +395,7 @@ export default function PricingPage() {
           {editing.stale && <p className="mt-4 rounded border border-amber-300/25 bg-amber-300/5 p-3 text-sm text-amber-100">The provider catalogue could not confirm this item on the last refresh. Verify supplier cost and limits before publishing.</p>}
           <form className="mt-5 space-y-5" onSubmit={publish}>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-              {[["provider_cost_kobo", "Supplier cost (kobo)"], ["selling_price_kobo", "Fixed selling price (kobo, optional)"], ["fixed_markup_kobo", "Fixed markup (kobo)"], ["markup_bps", "Percentage markup (basis points)"], ["fee_kobo", "Customer transaction fee (kobo)"], ["minimum_profit_kobo", "Minimum permitted profit (kobo)"], ["minimum_kobo", "Minimum amount (kobo)"], ["maximum_kobo", "Maximum amount (kobo)"]].map(([name, title]) => <label key={name} className="text-sm text-white/70">{title}<input className={input} name={name} type="number" step="1" min="0" defaultValue={(editing as unknown as Record<string, number | null>)[name] ?? (name === "provider_cost_kobo" ? editing.provider_cost_kobo ?? "" : name === "minimum_kobo" ? editing.minimum_kobo ?? editing.face_value_kobo ?? "" : name === "maximum_kobo" ? editing.maximum_kobo ?? editing.face_value_kobo ?? "" : name === "fee_kobo" ? editing.fee_kobo ?? 0 : 0)} /></label>)}
+              {[["provider_cost_kobo", "Supplier cost (kobo)"], ["selling_price_kobo", "Fixed selling price (kobo, optional)"], ["fixed_markup_kobo", "Fixed markup (kobo)"], ["markup_bps", "Percentage markup (basis points)"], ["fee_kobo", "Customer transaction fee (kobo)"], ["minimum_profit_kobo", "Minimum permitted profit (kobo)"], ["minimum_kobo", "Minimum amount (kobo)"], ["maximum_kobo", "Maximum amount (kobo)"]].map(([name, title]) => <label key={name} className="text-sm text-white/70">{title}<input className={input} name={name} type="number" step="1" min="0" defaultValue={pricingFieldInitialValue(name, editing as unknown as Record<string, number | null>)} /></label>)}
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="active" type="checkbox" defaultChecked={editing.active} />Active pricing</label>
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="featured" type="checkbox" defaultChecked={editing.featured} />Featured product</label>
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="promotion_active" type="checkbox" defaultChecked={editing.promotion_active} />Promotion active in date range</label>

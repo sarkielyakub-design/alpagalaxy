@@ -29,6 +29,14 @@ test("pricing page renders without hook initialization-order errors", () => {
       if (request === "@/lib/pricing-catalogue") return {
         requestPricingCatalogue: async () => { throw new Error("API should only be called after mount"); },
       };
+      if (request === "@/lib/pricing-form") return {
+        pricingFieldInitialValue: (name, product) => {
+          const value = product[name];
+          if (value !== null && value !== undefined) return value;
+          if (name === "minimum_kobo" || name === "maximum_kobo") return product.face_value_kobo ?? "";
+          return name === "provider_cost_kobo" || name === "selling_price_kobo" ? "" : 0;
+        },
+      };
       return originalLoad.call(this, request, parent, isMain);
     };
     pageModule._compile(compiled, filename);
