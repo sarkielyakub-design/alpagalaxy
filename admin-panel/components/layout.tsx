@@ -41,6 +41,7 @@ export default function AdminLayout({
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [pendingBeneficiaries, setPendingBeneficiaries] = useState(0);
 
   const isPublicRoute =
     pathname === "/" ||
@@ -63,6 +64,22 @@ export default function AdminLayout({
 
     setAuthenticated(true);
   }, [isPublicRoute, isLoginPage, router]);
+
+  useEffect(() => {
+    if (!authenticated || isPublicRoute || isLoginPage) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const counts = await api<{ pending_review: number }>("/admin/paystack/beneficiaries/counts");
+        if (active) setPendingBeneficiaries(Math.max(0, counts.pending_review || 0));
+      } catch {
+        // Keep the navigation usable if this admin lacks the super-admin review permission.
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 30000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [authenticated, isPublicRoute, isLoginPage]);
 
   /* =========================================================
      PUBLIC WEBSITE
@@ -95,6 +112,7 @@ export default function AdminLayout({
   const navigation = [
     { name: "Company finances", href: "/finance", icon: WalletCards },
     { name: "Payment providers", href: "/finance/payments", icon: Tags },
+    { name: "Beneficiary review", href: "/finance/beneficiaries", icon: ShieldCheck },
     { name: "Referral Management", href: "/referrals", icon: Tags },
     { name: "Customer Support", href: "/support", icon: MessageCircle },
     { name: "Product pricing", href: "/pricing", icon: Tags },
@@ -288,7 +306,12 @@ export default function AdminLayout({
 
                   <Icon size={18} />
 
-                  <span>{item.name}</span>
+                  <span className="flex-1">{item.name}</span>
+                  {item.href === "/finance/beneficiaries" && pendingBeneficiaries > 0 && (
+                    <span aria-label={`${pendingBeneficiaries} beneficiaries awaiting ownership review`} className="rounded-full bg-amber-300 px-2 py-0.5 text-xs font-bold text-black">
+                      {pendingBeneficiaries > 99 ? "99+" : pendingBeneficiaries}
+                    </span>
+                  )}
 
                 </Link>
               );
