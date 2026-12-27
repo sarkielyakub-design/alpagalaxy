@@ -4,9 +4,12 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, q } from "@/lib/api";
 
-type Row = { id?: string; reference?: string; status: string; created_at?: string; environment?: string; amount_kobo?: string; total_kobo?: string;
-  fee_kobo?: number; provider_status?: string; transfer_code?: string; provider_id?: number; user_id?: string; checked_at?: string };
+type Row = { id?: string; reference?: string; status: string; created_at?: string; environment?: string; amount_kobo?: string | number; total_kobo?: string | number;
+  total_debit_kobo?: number; fee_kobo?: number; provider_status?: string; transfer_code?: string;
+  provider_id?: number; user_id?: string; checked_at?: string; refund_transaction_id?: string | null };
 type Beneficiary = { id: string; user_id: string; account_name: string; account_last4: string; bank_name: string; status: string };
+type Liquidity = { status: "available" | "low" | "disabled" | "unavailable"; currency: string; available_balance_kobo?: number;
+  reserved_outflow_kobo?: number; provider_reserve_fee_kobo?: number | null; withdrawals_enabled: boolean };
 const panel = "space-y-3 rounded-xl border border-white/15 p-5";
 const button = "rounded border border-amber-300/50 px-3 py-2 text-amber-200 disabled:opacity-50";
 const input = "rounded border border-white/20 bg-black p-2";
@@ -15,6 +18,7 @@ export default function OperationsPage() {
   const [rail, setRail] = useState<"deposits" | "withdrawals">("deposits");
   const [offset, setOffset] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
+  const [liquidity, setLiquidity] = useState<Liquidity>();
   const [pendingBeneficiaries, setPendingBeneficiaries] = useState<Beneficiary[]>([]);
   const [kyc, setKyc] = useState<Row[]>([]);
   const [customer, setCustomer] = useState("");
@@ -43,6 +47,17 @@ export default function OperationsPage() {
     }
   }, [rail, offset, withdrawalFilter]);
   useEffect(() => { void loadPayments(); }, [loadPayments]);
+
+  const loadLiquidity = useCallback(async () => {
+    try { setLiquidity(await api<Liquidity>("/admin/paystack/withdrawals/liquidity")); }
+    catch { setLiquidity({status: "unavailable", currency: "NGN", withdrawals_enabled: false}); }
+  }, []);
+  useEffect(() => {
+    if (rail !== "withdrawals") return;
+    void loadLiquidity();
+    const timer = window.setInterval(() => void loadLiquidity(), 30_000);
+    return () => window.clearInterval(timer);
+  }, [rail, loadLiquidity]);
 
   const loadBeneficiaries = useCallback(async () => {
     setPendingBeneficiaries(await api<Beneficiary[]>("/admin/paystack/beneficiaries" + q({status: "pending_review"})));
@@ -124,6 +139,42 @@ export default function OperationsPage() {
     }
   }
 
+  async function recoverWithdrawal(event: FormEvent<HTMLFormElement>, row: Row) {
+    event.preventDefault();
+    if (!row.reference) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true); setNotice("");
+    try {
+      await api(`/admin/paystack/withdrawals/${encodeURIComponent(row.reference)}/recover-failed`, {
+        method: "POST", body: JSON.stringify({
+          reason: String(fields.get("reason")).trim(),
+          provider_evidence_reference: String(fields.get("provider_evidence_reference")).trim(),
+        }),
+      });
+      await Promise.all([loadPayments(), loadLiquidity()]);
+      setNotice("Evidence-backed withdrawal recovery was recorded through the ledger and audit log.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Withdrawal recovery was not completed."); }
+    finally { setBusy(false); }
+  }
+
+  async function retrySameReference(event: FormEvent<HTMLFormElement>, row: Row) {
+    event.preventDefault();
+    if (!row.reference) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true); setNotice("");
+    try {
+      await api(`/admin/paystack/withdrawals/${encodeURIComponent(row.reference)}/retry`, {
+        method: "POST", body: JSON.stringify({
+          reason: String(fields.get("reason")).trim(),
+          provider_evidence_reference: String(fields.get("provider_evidence_reference")).trim(),
+        }),
+      });
+      await Promise.all([loadPayments(), loadLiquidity()]);
+      setNotice("The same Paystack transfer reference was retried and audited.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Same-reference retry was not completed."); }
+    finally { setBusy(false); }
+  }
+
   return <main className="mx-auto max-w-6xl space-y-5 p-5">
     <h1 className="text-3xl font-semibold text-amber-300">Provider operations</h1>
     <nav className="flex flex-wrap gap-4 text-amber-200">
@@ -175,6 +226,12 @@ export default function OperationsPage() {
         setRail(event.target.value as typeof rail); setOffset(0); setRows([]);
       }}><option value="deposits">Deposits</option><option value="withdrawals">Withdrawals</option></select></label>
       {rail === "withdrawals" && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {liquidity && <div className={`sm:col-span-2 lg:col-span-4 rounded border p-3 ${liquidity.status === "available" ? "border-emerald-400/40" : "border-amber-300/50"}`} role="status" aria-live="polite">
+          <strong>Paystack transfer liquidity · {liquidity.status}</strong>
+          <p>{liquidity.status === "unavailable" ? "Provider balance could not be verified. New withdrawals must remain stopped." :
+            `Available ${liquidity.available_balance_kobo === undefined ? "—" : `₦${(liquidity.available_balance_kobo / 100).toLocaleString("en-NG", {minimumFractionDigits: 2})}`} · ` +
+            `reserved ${liquidity.reserved_outflow_kobo === undefined ? "—" : `₦${(liquidity.reserved_outflow_kobo / 100).toLocaleString("en-NG", {minimumFractionDigits: 2})}`}`}</p>
+        </div>}
         <label>Reference prefix<input className={input} value={withdrawalFilter.reference} maxLength={100} onChange={(event) => {
           setOffset(0); setWithdrawalFilter((current) => ({...current, reference: event.target.value}));
         }} /></label>
@@ -200,11 +257,26 @@ export default function OperationsPage() {
       </div>}
       {paymentError ? <p role="alert">{paymentError}</p> : !rows.length && <p>No transactions on this page.</p>}
       {rows.map((row) => <div key={row.reference} className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-2">
-        <div className="min-w-0 break-all"><p>{row.reference} · {row.status} · {row.total_kobo ?? row.amount_kobo ?? "—"} kobo</p>
-          {rail === "withdrawals" && <p className="text-xs text-zinc-400">Customer {row.user_id ?? "—"} · provider {row.provider_status ?? "unconfirmed"} · transfer {row.transfer_code ?? "not assigned"} · checked {row.checked_at ?? "never"}</p>}
+        <div className="min-w-0 break-all"><p>{row.reference} · {row.status} · {rail === "withdrawals" ?
+          `principal ${row.amount_kobo ?? "—"} kobo · fee ${row.fee_kobo ?? "—"} kobo · total debit ${row.total_debit_kobo ?? "—"} kobo` :
+          `${row.total_kobo ?? row.amount_kobo ?? "—"} kobo`}</p>
+          {rail === "withdrawals" && <p className="text-xs text-zinc-400">Customer {row.user_id ?? "—"} · provider {row.provider_status ?? "unconfirmed"} · transfer {row.transfer_code ?? "not assigned"} · refund {row.refund_transaction_id ?? "none"} · checked {row.checked_at ?? "never"}</p>}
+          {rail === "withdrawals" && row.status === "unknown" && <p className="text-xs text-amber-200">Provider outcome is unknown. A missing transfer record alone does not prove failure. Do not resubmit without verified provider evidence.</p>}
         </div>
         <button className={button} disabled={busy || !row.reference} onClick={() => void reconcile(
           "/admin/paystack/" + rail + "/" + encodeURIComponent(row.reference ?? "") + "/reconcile", loadPayments)}>Reconcile</button>
+        {rail === "withdrawals" && ["unknown", "provider_review"].includes(row.status) && !row.provider_id && <form className="basis-full grid gap-2 rounded border border-amber-300/30 p-3 sm:grid-cols-3" onSubmit={(event) => void recoverWithdrawal(event, row)}>
+          <label className="grid gap-1">Provider evidence reference<input className={input} name="provider_evidence_reference" required minLength={5} maxLength={120} pattern="[A-Za-z0-9._:/-]{5,120}" /></label>
+          <label className="grid gap-1">Investigation reason<input className={input} name="reason" required minLength={5} maxLength={500} /></label>
+          <button className={button} disabled={busy}>Recover only with confirmed provider non-acceptance</button>
+          <p className="text-xs text-amber-200 sm:col-span-3">A provider 404 by itself is not evidence of non-acceptance. This action requires separately verified provider evidence and records the administrator decision.</p>
+        </form>}
+        {rail === "withdrawals" && ["unknown", "provider_review"].includes(row.status) && !row.provider_id && <form className="basis-full grid gap-2 rounded border border-white/10 p-3 sm:grid-cols-3" onSubmit={(event) => void retrySameReference(event, row)}>
+          <label className="grid gap-1">Provider evidence reference<input className={input} name="provider_evidence_reference" required minLength={5} maxLength={120} pattern="[A-Za-z0-9._:/-]{5,120}" /></label>
+          <label className="grid gap-1">Retry reason<input className={input} name="reason" required minLength={5} maxLength={500} /></label>
+          <button className={button} disabled={busy || !liquidity?.withdrawals_enabled || liquidity.status !== "available"}>Retry same provider reference</button>
+          <p className="text-xs text-zinc-400 sm:col-span-3">The retry uses the original idempotency reference. It is disabled until Paystack liquidity is verified and a super administrator provides independently confirmed provider evidence.</p>
+        </form>}
       </div>)}
       <button className={button} disabled={offset === 0} onClick={() => setOffset(offset - 100)}>Previous</button>{" "}
       <button className={button} disabled={rows.length < 100} onClick={() => setOffset(offset + 100)}>Next</button>
