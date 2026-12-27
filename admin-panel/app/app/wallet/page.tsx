@@ -472,7 +472,8 @@ export default function WalletPage() {
           <strong>Withdrawal receipt</strong><p className="break-all">{withdrawal.reference}</p>
           {withdrawal.recipient_name && <p>Recipient {withdrawal.recipient_name}</p>}
           {withdrawal.bank_name && <p>{withdrawal.bank_name} · account ending {withdrawal.account_last4}</p>}
-          <p>{withdrawal.status.replaceAll("_", " ")} · Total {money(withdrawal.total_debit_kobo)} · Fee {money(withdrawal.fee_kobo)}</p>
+          <p>Status {withdrawal.status === "unknown" ? "Outcome unknown — funds remain reserved pending provider verification" : withdrawal.status.replaceAll("_", " ")}</p>
+          <p>Principal {money(withdrawal.amount_kobo)} · Fee {money(withdrawal.fee_kobo)} · Total debit {money(withdrawal.total_debit_kobo)}</p>
           {withdrawal.refund_transaction_id && <p>Refund reference {withdrawal.refund_transaction_id}</p>}
           <button className={button} disabled={busy} onClick={() => void run(async () => {
             setWithdrawal(await customerApi<Withdrawal>("/paystack/withdrawals/" + encodeURIComponent(withdrawal.reference)));
