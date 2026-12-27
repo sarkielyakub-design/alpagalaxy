@@ -7,21 +7,23 @@ import { redirectToPaystackCheckout } from "@/lib/paystack-checkout";
 type Identity = { id: string; has_transaction_pin: boolean };
 type PaymentMethods = { paystack: { mode: "live" | "test" | null; checkout: boolean; dedicated: boolean;
   reason?: string | null; dedicated_reason?: string | null; minimum_kobo?: number; maximum_kobo?: number };
-  topify: { reason: string; sandbox_provisioning_available?: boolean } };
+  topify: { reason: string; dedicated?: boolean; sandbox_provisioning_available?: boolean } };
 type Capabilities = { ngn_wallet_status: string; ngn_wallet_eligible?: boolean; ngn_bytid_required?: boolean; bank_account_management_eligible: boolean };
 type Balance = { available_kobo: string; held_deposits_kobo: string };
-type Account = { status: string; account_number?: string; account_name?: string; bank_name?: string };
+type Account = { status: string; consent_required?: boolean; consented_at?: string | null; account_number?: string; account_name?: string; bank_name?: string };
 type TopifyAccount = { provider: string; mode: string; bank_name: string; account_name: string; account_number: string; status: string };
 type TopifyDeposit = { reference: string; amount_kobo: number; fee_kobo: number; net_kobo: number; status: string; created_at: string };
 type Bank = { name: string; code: string };
 type Resolved = { account_name: string; bank_code: string; account_number: string };
-type Beneficiary = { id: string; bank_name: string; account_last4: string; account_name: string; status: string };
+type Beneficiary = { id: string; bank_name: string; account_last4: string; account_name: string; status: string; review_reason?: string | null };
 type Deposit = { reference: string; status: string; amount_kobo: number; authorization_url?: string; transaction_id?: string };
 type Withdrawal = { reference: string; status: string; amount_kobo: number; fee_kobo: number;
-  total_debit_kobo: number; refund_transaction_id?: string; created_at: string };
+  total_debit_kobo: number; refund_transaction_id?: string; created_at: string;
+  recipient_name?: string; bank_name?: string; account_last4?: string };
 type Quote = { available: boolean; unavailable_reasons: string[]; expires_at?: string; quote_token?: string;
   beneficiary_id: string; amount_kobo: number; fee_kobo?: number; total_debit_kobo?: number;
-  minimum_kobo?: number; maximum_kobo?: number; daily_limit_kobo?: number; daily_remaining_kobo?: number };
+  minimum_kobo?: number; maximum_kobo?: number; daily_limit_kobo?: number; daily_remaining_kobo?: number;
+  available_spendable_balance_kobo?: number };
 
 const panel = "rounded-2xl border border-white/15 bg-white/[0.025] p-5";
 const input = "mt-1 block w-full rounded-lg border border-white/20 bg-black p-2";
@@ -95,6 +97,16 @@ function getKey(scope: string, amount: number) {
   return key;
 }
 
+function archiveDepositAttempt(scope: string) {
+  const saved = sessionStorage.getItem(scope);
+  if (!saved) return;
+  const current = JSON.parse(saved) as { key: string; amount: number; reference?: string };
+  const archiveKey = `${scope}:previous`;
+  const previous = JSON.parse(sessionStorage.getItem(archiveKey) ?? "[]") as unknown[];
+  sessionStorage.setItem(archiveKey, JSON.stringify([current, ...previous].slice(0, 10)));
+  sessionStorage.removeItem(scope);
+}
+
 export default function WalletPage() {
   const [user, setUser] = useState<Identity>();
   const [methods, setMethods] = useState<PaymentMethods>();
@@ -113,11 +125,14 @@ export default function WalletPage() {
   const [resolved, setResolved] = useState<Resolved>();
   const [beneficiary, setBeneficiary] = useState("");
   const [quote, setQuote] = useState<Quote>();
+  const [pinStep, setPinStep] = useState(false);
+  const [withdrawalAmount, setWithdrawalAmount] = useState("");
   const [deposit, setDeposit] = useState<Deposit>();
   const [withdrawal, setWithdrawal] = useState<Withdrawal>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [balanceError, setBalanceError] = useState(false);
+  const [hasSavedDeposit, setHasSavedDeposit] = useState(false);
   const approved = capabilities?.ngn_wallet_eligible ?? capabilities?.ngn_wallet_status === "approved";
   const checkoutUrl = trusted(deposit?.authorization_url, "https://checkout.paystack.com");
 
@@ -136,6 +151,9 @@ export default function WalletPage() {
     ]);
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (user) setHasSavedDeposit(Boolean(sessionStorage.getItem(`alpa-paystack-deposit:${user.id}`)));
+  }, [user]);
 
   const refreshPaystack = useCallback(async () => {
     await Promise.allSettled([
@@ -192,6 +210,7 @@ export default function WalletPage() {
           { amount_kobo: amount }, getKey(scope, amount));
         const attempt = JSON.parse(sessionStorage.getItem(scope) ?? "{}");
         sessionStorage.setItem(scope, JSON.stringify({ ...attempt, reference: result.reference }));
+        setHasSavedDeposit(true);
         setDeposit(result);
         const redirected = result.status === "pending" && redirectToPaystackCheckout(
           result.authorization_url,
@@ -229,6 +248,7 @@ export default function WalletPage() {
         const pending = JSON.parse(sessionStorage.getItem(depositScope()) ?? "{}");
         if (pending.reference === reference && ["credited", "test_verified", "held", "reversed", "failed"].includes(row.status)) {
           sessionStorage.removeItem(depositScope());
+          setHasSavedDeposit(false);
         }
       }
       await refresh();
@@ -258,10 +278,29 @@ export default function WalletPage() {
     const form = new FormData(event.currentTarget);
     void run(async () => {
       setQuote(undefined);
+      setPinStep(false);
       const amount = kobo(form.get("amount"));
       const next = await post<Quote>("/paystack/withdraw/quote", { beneficiary_id: beneficiary, amount_kobo: amount });
       if (next.beneficiary_id !== beneficiary || next.amount_kobo !== amount) throw new Error("Withdrawal quote did not match.");
       setQuote(next);
+    });
+  }
+
+  function useMaximumWithdrawal() {
+    void run(async () => {
+      if (!beneficiary || !balance) return;
+      const spendable = Number(balance.available_kobo);
+      if (!Number.isSafeInteger(spendable) || spendable <= 0) throw new Error("Available spendable balance is unavailable.");
+      const terms = await post<Quote>("/paystack/withdraw/quote", { beneficiary_id: beneficiary, amount_kobo: spendable });
+      const fee = terms.fee_kobo;
+      const maximum = terms.maximum_kobo;
+      const daily = terms.daily_remaining_kobo;
+      const serverBalance = terms.available_spendable_balance_kobo;
+      if ([fee, maximum, daily, serverBalance].some((value) => value == null)) throw new Error("Withdrawal limits are unavailable.");
+      const amount = Math.min(serverBalance! - fee!, maximum!, daily!);
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("No amount is currently eligible for withdrawal.");
+      setWithdrawalAmount(`${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, "0")}`);
+      setQuote(undefined); setPinStep(false);
     });
   }
 
@@ -280,6 +319,7 @@ export default function WalletPage() {
       }, getKey(scope, quote.amount_kobo));
       sessionStorage.removeItem(scope);
       setWithdrawal(row); setQuote(undefined);
+      setPinStep(false);
       await refresh();
     });
   }
@@ -309,7 +349,7 @@ export default function WalletPage() {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panel + " space-y-3"}>
         <h2 className="text-lg font-semibold">Add money</h2>
-        <div className="space-y-2 border-b border-white/10 pb-3">
+        {(methods?.topify.dedicated || methods?.topify.sandbox_provisioning_available || topifyAccounts.length > 0) && <div className="space-y-2 border-b border-white/10 pb-3">
           <h3 className="font-semibold">Topify bank transfer</h3>
           <p className="text-sm text-zinc-400">{methods?.topify.sandbox_provisioning_available
             ? "Sandbox account provisioning is available for integration testing. No live Topify accounts or deposits are enabled."
@@ -328,16 +368,41 @@ export default function WalletPage() {
           {topifyDeposits.map(item => <p key={item.reference} className="break-all text-sm">
             Topify · {money(item.net_kobo)} net · {item.status.replaceAll("_", " ")} · {item.reference}
           </p>)}
-        </div>
+        </div>}
         <p className="text-sm text-zinc-400">Paystack Checkout · {methods?.paystack.checkout
           ? methods.paystack.mode === "test" ? "Sandbox mode" : "Available"
           : paymentReason(methods?.paystack.reason)}</p>
         <p className="text-sm text-zinc-400">Paystack virtual account · {account?.status.replaceAll("_", " ") ?? "Unavailable"}</p>
         {!methods?.paystack.dedicated && <p className="text-sm text-zinc-400">{paymentReason(methods?.paystack.dedicated_reason)}</p>}
         {account?.account_number && <p>{account.bank_name} · {account.account_number} · {account.account_name}</p>}
-        {methods?.paystack.dedicated && account?.status !== "active" && <button className={button} disabled={busy} onClick={() => void run(async () => {
-          setAccount(await post<Account>("/paystack/virtual-account"));
-        })}>Request virtual account</button>}
+        {methods?.paystack.dedicated && account?.consent_required && <button className={button} disabled={busy} onClick={() => {
+          if (!window.confirm("Paystack will receive the details needed to request your dedicated NGN deposit account. Do you consent?")) return;
+          void run(async () => {
+            setAccount(await post<Account>("/paystack/virtual-account", { consent_version: "paystack-dva-v1" }));
+            for (let attempt = 0; attempt < 6; attempt++) {
+              const latest = await customerApi<Account>("/paystack/virtual-account");
+              setAccount(latest);
+              if (latest.status !== "pending") break;
+              await new Promise((resolve) => window.setTimeout(resolve, 2000));
+            }
+          });
+        }}>Agree and request dedicated account</button>}
+        {account?.status === "pending" && <button className={button} disabled={busy} onClick={() => void run(async () => {
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const latest = await customerApi<Account>("/paystack/virtual-account");
+            setAccount(latest);
+            if (latest.status !== "pending") break;
+            await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          }
+        })}>Refresh account assignment</button>}
+        {account?.account_number && <div className="space-y-2 rounded-lg border border-white/10 p-3">
+          <p>{account.bank_name} · {account.account_name}</p><p className="break-all">{account.account_number}</p>
+          <button className={button} onClick={() => void navigator.clipboard.writeText(account.account_number!)}>Copy account number</button>
+          <button className={button} onClick={() => {
+            const text = `ALPA GALAXY NGN deposit account\nBank: ${account.bank_name}\nAccount name: ${account.account_name}\nAccount number: ${account.account_number}`;
+            if (navigator.share) void navigator.share({ text }); else void navigator.clipboard.writeText(text);
+          }}>Share account details</button>
+        </div>}
         <form onSubmit={startDeposit} className="space-y-2">
           <label className="block">Deposit amount in NGN<input className={input} inputMode="decimal" name="amount" required /></label>
           <button className={button} disabled={busy || !methods?.paystack.checkout || !user}>Continue to Paystack checkout</button>
@@ -352,6 +417,10 @@ export default function WalletPage() {
         {deposits.map((item) => <button className="block text-left text-sm text-amber-200" key={item.reference} onClick={() => setDeposit(item)}>
           {money(item.amount_kobo)} · {item.status.replaceAll("_", " ")} · {item.reference}
         </button>)}
+        {user && hasSavedDeposit && <button className={button} disabled={busy} onClick={() => {
+          if (!window.confirm("This attempt remains in history and will continue to be reconciled. Start a new payment with a fresh reference?")) return;
+          archiveDepositAttempt(depositScope()); setHasSavedDeposit(false); setDeposit(undefined); setError("");
+        }}>Start New Payment</button>}
       </section>
       <section className={panel + " space-y-3"}>
         <h2 className="text-lg font-semibold">Bank beneficiary</h2>
@@ -365,21 +434,22 @@ export default function WalletPage() {
         </form>
         {resolved && <div className="space-y-2"><p>{resolved.account_name}</p><p className="text-sm text-zinc-400">Beneficiary ownership requires review.</p>
           <button className={button} disabled={busy} onClick={saveBeneficiary}>Save beneficiary</button></div>}
-        {beneficiaries.map((item) => <p className="text-sm" key={item.id}>{item.account_name} · {item.bank_name} ending {item.account_last4} · {item.status.replaceAll("_", " ")}</p>)}
+        {beneficiaries.map((item) => <p className="text-sm" key={item.id}>{item.account_name} · {item.bank_name} ending {item.account_last4} · {item.status.replaceAll("_", " ")}{item.review_reason ? ` · ${item.review_reason}` : ""}</p>)}
       </section>
     </div>
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panel + " space-y-3"}>
         <h2 className="text-lg font-semibold">Withdraw to bank</h2>
         <form className="space-y-2" onSubmit={reviewWithdrawal}>
-          <label className="block">Verified beneficiary<select className={input} required value={beneficiary} disabled={busy}
-            onChange={(event) => { setBeneficiary(event.target.value); setQuote(undefined); }}>
+          <label className="block">Approved beneficiary<select className={input} required value={beneficiary} disabled={busy}
+            onChange={(event) => { setBeneficiary(event.target.value); setQuote(undefined); setPinStep(false); }}>
             <option value="">Choose a beneficiary</option>
             {beneficiaries.filter((item) => item.status === "verified").map((item) => <option key={item.id} value={item.id}>
               {item.account_name} · {item.bank_name} ending {item.account_last4}
             </option>)}
           </select></label>
-          <label className="block">Withdrawal amount in NGN<input className={input} inputMode="decimal" name="amount" required disabled={busy} onChange={() => setQuote(undefined)} /></label>
+          <label className="block">Withdrawal amount in NGN<input className={input} inputMode="decimal" name="amount" required disabled={busy} value={withdrawalAmount} onChange={(event) => { setWithdrawalAmount(event.target.value); setQuote(undefined); setPinStep(false); }} /></label>
+          <button type="button" className={button} disabled={busy || !beneficiary || !balance} onClick={useMaximumWithdrawal}>Use maximum eligible amount</button>
           <button className={button} disabled={busy || !beneficiary}>Review withdrawal</button>
         </form>
         {quote && <div className="space-y-2 border-t border-white/10 pt-3">
@@ -388,9 +458,11 @@ export default function WalletPage() {
             ["Daily limit", quote.daily_limit_kobo], ["Remaining today", quote.daily_remaining_kobo]] as const).map(([label, value]) =>
             value != null && <p key={label}>{label} {money(value)}</p>)}
           {quote.unavailable_reasons.map((reason) => <p key={reason}>{reasons[reason] ?? "Withdrawal is unavailable."}</p>)}
-          {quote.available && <form onSubmit={confirmWithdrawal} className="space-y-2">
+          {quote.available && !pinStep && <button className={button} disabled={busy || !quote.expires_at || Date.parse(quote.expires_at) <= Date.now()} onClick={() => setPinStep(true)}>Continue to transaction PIN</button>}
+          {quote.available && pinStep && <form onSubmit={confirmWithdrawal} className="space-y-2">
+            <p>Confirm the reviewed amount and destination, then enter your transaction PIN.</p>
             <label className="block">Transaction PIN<input className={input} required name="pin" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4}" maxLength={4} /></label>
-            <button className={button} disabled={busy}>Confirm withdrawal</button>
+            <button className={button} disabled={busy}>Authorize withdrawal</button>
           </form>}
         </div>}
         {withdrawals.map((item) => <button className="block text-left text-sm text-amber-200" key={item.reference} onClick={() => setWithdrawal(item)}>
@@ -398,6 +470,8 @@ export default function WalletPage() {
         </button>)}
         {withdrawal && <div className="space-y-1 border-t border-white/10 pt-3">
           <strong>Withdrawal receipt</strong><p className="break-all">{withdrawal.reference}</p>
+          {withdrawal.recipient_name && <p>Recipient {withdrawal.recipient_name}</p>}
+          {withdrawal.bank_name && <p>{withdrawal.bank_name} · account ending {withdrawal.account_last4}</p>}
           <p>{withdrawal.status.replaceAll("_", " ")} · Total {money(withdrawal.total_debit_kobo)} · Fee {money(withdrawal.fee_kobo)}</p>
           {withdrawal.refund_transaction_id && <p>Refund reference {withdrawal.refund_transaction_id}</p>}
           <button className={button} disabled={busy} onClick={() => void run(async () => {
