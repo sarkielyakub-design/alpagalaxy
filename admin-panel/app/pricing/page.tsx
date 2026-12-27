@@ -2,7 +2,8 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { PricingCatalogue, PricingProduct, requestPricingCatalogue } from "@/lib/pricing-catalogue";
+import { PricingCatalogue, PricingProduct, pricingRefreshMessage, requestPricingCatalogue } from "@/lib/pricing-catalogue";
+import { pricingFieldInitialValue } from "@/lib/pricing-form";
 type Category = PricingCatalogue["categories"][number];
 type Product = PricingProduct;
 type Catalogue = PricingCatalogue;
@@ -118,13 +119,7 @@ export default function PricingPage() {
       setCatalogue(result);
       setSelected([]);
       if (refresh) {
-        const failed = Object.entries(result.provider_status ?? {}).filter(([, status]) => status.status === "unavailable");
-        const changedCosts = result.products.filter((product) => product.supplier_cost_changed).length;
-        setMessage(failed.length
-          ? `Catalogue checked. ${failed.length} provider catalogues could not be reached. Saved prices and product approvals were preserved.`
-          : changedCosts
-            ? `${changedCosts} supplier cost(s) changed. Review them before publishing a new selling-price version.`
-            : "Catalogue refresh completed. Supplier costs are separate from approved customer selling prices.");
+        setMessage(pricingRefreshMessage(result));
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Unable to load product pricing.";
@@ -265,6 +260,15 @@ export default function PricingPage() {
     }
   }
 
+  async function acknowledgeCatalogueAlert(id: number) {
+    try {
+      await api(`/admin/pricing/catalogue/alerts/${id}/read`, { method: "POST" });
+      await load(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to acknowledge supplier cost alert.");
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[1500px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4 border-b border-amber-300/15 pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -299,6 +303,14 @@ export default function PricingPage() {
           {status.error && <p className="mt-1 text-white/50">{status.error}</p>}
         </div>)}
       </section>}
+      {catalogue?.alerts && catalogue.alerts.length > 0 && <section aria-label="Supplier cost alerts" className="space-y-2 rounded-xl border border-rose-300/25 bg-rose-300/5 p-4">
+        <h2 className="text-sm font-semibold text-rose-200">Supplier cost changes require review</h2>
+        {catalogue.alerts.map((alert) => <article key={alert.id} className="flex flex-col gap-2 border-t border-rose-300/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0"><p className="text-sm text-white">{alert.title} · {alert.product}</p><p className="mt-1 text-xs text-white/60">Supplier cost changed from {money(alert.old_supplier_cost_kobo)} to {money(alert.new_supplier_cost_kobo)}. Approved selling price is {money(alert.approved_selling_price_kobo)}. Purchases below the current supplier cost plus profit floor are paused.</p></div>
+          <button className={button} onClick={() => void acknowledgeCatalogueAlert(alert.id)}>Mark reviewed</button>
+        </article>)}
+      </section>}
+      {catalogue?.last_successful_sync_at && <p className="text-xs text-white/45">Last complete supplier synchronization {new Date(catalogue.last_successful_sync_at).toLocaleString()}</p>}
       <p className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/60">Catalogue and price-version management do not initiate purchases. Live purchase availability is reported by the backend for each service.</p>
 
       <nav aria-label="Product categories" className="flex gap-2 overflow-x-auto pb-2">
@@ -383,7 +395,7 @@ export default function PricingPage() {
           {editing.stale && <p className="mt-4 rounded border border-amber-300/25 bg-amber-300/5 p-3 text-sm text-amber-100">The provider catalogue could not confirm this item on the last refresh. Verify supplier cost and limits before publishing.</p>}
           <form className="mt-5 space-y-5" onSubmit={publish}>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-              {[["provider_cost_kobo", "Supplier cost (kobo)"], ["selling_price_kobo", "Fixed selling price (kobo, optional)"], ["fixed_markup_kobo", "Fixed markup (kobo)"], ["markup_bps", "Percentage markup (basis points)"], ["fee_kobo", "Customer transaction fee (kobo)"], ["minimum_profit_kobo", "Minimum permitted profit (kobo)"], ["minimum_kobo", "Minimum amount (kobo)"], ["maximum_kobo", "Maximum amount (kobo)"]].map(([name, title]) => <label key={name} className="text-sm text-white/70">{title}<input className={input} name={name} type="number" step="1" min="0" defaultValue={(editing as unknown as Record<string, number | null>)[name] ?? (name === "provider_cost_kobo" ? editing.provider_cost_kobo ?? "" : name === "minimum_kobo" ? editing.minimum_kobo ?? editing.face_value_kobo ?? "" : name === "maximum_kobo" ? editing.maximum_kobo ?? editing.face_value_kobo ?? "" : name === "fee_kobo" ? editing.fee_kobo ?? 0 : 0)} /></label>)}
+              {[["provider_cost_kobo", "Supplier cost (kobo)"], ["selling_price_kobo", "Fixed selling price (kobo, optional)"], ["fixed_markup_kobo", "Fixed markup (kobo)"], ["markup_bps", "Percentage markup (basis points)"], ["fee_kobo", "Customer transaction fee (kobo)"], ["minimum_profit_kobo", "Minimum permitted profit (kobo)"], ["minimum_kobo", "Minimum amount (kobo)"], ["maximum_kobo", "Maximum amount (kobo)"]].map(([name, title]) => <label key={name} className="text-sm text-white/70">{title}<input className={input} name={name} type="number" step="1" min="0" defaultValue={pricingFieldInitialValue(name, editing as unknown as Record<string, number | null>)} /></label>)}
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="active" type="checkbox" defaultChecked={editing.active} />Active pricing</label>
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="featured" type="checkbox" defaultChecked={editing.featured} />Featured product</label>
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="promotion_active" type="checkbox" defaultChecked={editing.promotion_active} />Promotion active in date range</label>

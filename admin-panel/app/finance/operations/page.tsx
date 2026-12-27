@@ -4,7 +4,9 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, q } from "@/lib/api";
 
-type Row = { id?: string; reference?: string; status: string; created_at?: string; environment?: string; amount_kobo?: string; total_kobo?: string };
+type Row = { id?: string; reference?: string; status: string; created_at?: string; environment?: string; amount_kobo?: string; total_kobo?: string;
+  fee_kobo?: number; provider_status?: string; transfer_code?: string; provider_id?: number; user_id?: string; checked_at?: string };
+type Beneficiary = { id: string; user_id: string; account_name: string; account_last4: string; bank_name: string; status: string };
 const panel = "space-y-3 rounded-xl border border-white/15 p-5";
 const button = "rounded border border-amber-300/50 px-3 py-2 text-amber-200 disabled:opacity-50";
 const input = "rounded border border-white/20 bg-black p-2";
@@ -13,6 +15,7 @@ export default function OperationsPage() {
   const [rail, setRail] = useState<"deposits" | "withdrawals">("deposits");
   const [offset, setOffset] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
+  const [pendingBeneficiaries, setPendingBeneficiaries] = useState<Beneficiary[]>([]);
   const [kyc, setKyc] = useState<Row[]>([]);
   const [customer, setCustomer] = useState("");
   const [kycOffset, setKycOffset] = useState(0);
@@ -20,17 +23,50 @@ export default function OperationsPage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [reportOffset, setReportOffset] = useState(0);
+  const [withdrawalFilter, setWithdrawalFilter] = useState({
+    reference: "", user_id: "", status: "", start: "", end: "",
+    minimum_amount_kobo: "", maximum_amount_kobo: "",
+  });
 
   const loadPayments = useCallback(async () => {
     setPaymentError("");
     try {
-      setRows(await api<Row[]>("/admin/paystack/" + rail + q({offset})));
+      const filters = rail === "withdrawals" ? {
+        ...withdrawalFilter,
+        start: withdrawalFilter.start ? new Date(withdrawalFilter.start).toISOString() : "",
+        end: withdrawalFilter.end ? new Date(withdrawalFilter.end).toISOString() : "",
+      } : {};
+      setRows(await api<Row[]>("/admin/paystack/" + rail + q({offset, ...filters})));
     } catch (error) {
       setRows([]);
       setPaymentError(error instanceof Error ? error.message : "Payment records unavailable.");
     }
-  }, [rail, offset]);
+  }, [rail, offset, withdrawalFilter]);
   useEffect(() => { void loadPayments(); }, [loadPayments]);
+
+  const loadBeneficiaries = useCallback(async () => {
+    setPendingBeneficiaries(await api<Beneficiary[]>("/admin/paystack/beneficiaries" + q({status: "pending_review"})));
+  }, []);
+  useEffect(() => { void loadBeneficiaries().catch((error: Error) => setNotice(error.message)); }, [loadBeneficiaries]);
+
+  async function reviewBeneficiary(event: FormEvent<HTMLFormElement>, item: Beneficiary, action: "approve" | "reject") {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setBusy(true); setNotice("");
+    try {
+      await api(`/admin/paystack/beneficiaries/${encodeURIComponent(item.id)}/${action}`, {
+        method: "POST",
+        body: JSON.stringify(action === "approve" ? {
+          confirmed_account_name: String(fields.get("confirmed_account_name")).trim(),
+          evidence_reference: String(fields.get("evidence_reference")).trim(),
+        } : { reason: String(fields.get("reason")).trim() }),
+      });
+      setNotice(action === "approve" ? "Ownership evidence recorded and beneficiary approved." : "Beneficiary rejected and customer notified.");
+      await loadBeneficiaries();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Beneficiary review failed.");
+    } finally { setBusy(false); }
+  }
 
   const loadKyc = useCallback(async () => {
     if (!customer) return;
@@ -70,6 +106,24 @@ export default function OperationsPage() {
     }
   }
 
+  async function exportWithdrawals() {
+    try {
+      const csv = await api<string>("/admin/paystack/withdrawals/export.csv" + q({
+        ...withdrawalFilter,
+        start: withdrawalFilter.start ? new Date(withdrawalFilter.start).toISOString() : "",
+        end: withdrawalFilter.end ? new Date(withdrawalFilter.end).toISOString() : "",
+      }));
+      const url = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "customer-withdrawals.csv";
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Withdrawal export unavailable.");
+    }
+  }
+
   return <main className="mx-auto max-w-6xl space-y-5 p-5">
     <h1 className="text-3xl font-semibold text-amber-300">Provider operations</h1>
     <nav className="flex flex-wrap gap-4 text-amber-200">
@@ -79,6 +133,24 @@ export default function OperationsPage() {
       <Link href="/audit">Audit history</Link>
     </nav>
     {notice && <p role="status">{notice}</p>}
+    <section className={panel}>
+      <h2 className="text-xl font-semibold">Beneficiary ownership review</h2>
+      <p className="text-sm text-zinc-400">A bank-resolved account name is not proof of customer ownership. Record independent evidence before approval.</p>
+      {!pendingBeneficiaries.length && <p>No beneficiaries are waiting for review.</p>}
+      {pendingBeneficiaries.map((item) => <article key={item.id} className="space-y-3 border-t border-white/10 pt-3">
+        <p className="break-all">Customer {item.user_id} · {item.account_name} · {item.bank_name} · account ending {item.account_last4}</p>
+        <form className="grid gap-2 sm:grid-cols-2" onSubmit={(event) => void reviewBeneficiary(event, item, "approve")}>
+          <label className="grid gap-1">Confirmed account name<input className={input} name="confirmed_account_name" defaultValue={item.account_name} required maxLength={180} /></label>
+          <label className="grid gap-1">Ownership evidence reference<input className={input} name="evidence_reference" required minLength={5} maxLength={100} pattern="[A-Za-z0-9._:/-]{5,100}" /></label>
+          <button className={button} disabled={busy}>Approve after evidence review</button>
+        </form>
+        <form className="flex flex-wrap gap-2" onSubmit={(event) => void reviewBeneficiary(event, item, "reject")}>
+          <label className="min-w-60 flex-1">Rejection reason<input className={input} name="reason" required minLength={5} maxLength={500} /></label>
+          <button className={button} disabled={busy}>Reject and notify customer</button>
+        </form>
+      </article>)}
+      <button className={button} disabled={busy} onClick={() => void loadBeneficiaries().catch((error: Error) => setNotice(error.message))}>Refresh review queue</button>
+    </section>
     <section className={panel}>
       <h2 className="text-xl font-semibold">BytID verification history</h2>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
@@ -102,9 +174,35 @@ export default function OperationsPage() {
       <label>Transaction type <select className={input} value={rail} onChange={(event) => {
         setRail(event.target.value as typeof rail); setOffset(0); setRows([]);
       }}><option value="deposits">Deposits</option><option value="withdrawals">Withdrawals</option></select></label>
+      {rail === "withdrawals" && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <label>Reference prefix<input className={input} value={withdrawalFilter.reference} maxLength={100} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, reference: event.target.value}));
+        }} /></label>
+        <label>Customer ID<input className={input} value={withdrawalFilter.user_id} maxLength={36} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, user_id: event.target.value}));
+        }} /></label>
+        <label>Status<select className={input} value={withdrawalFilter.status} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, status: event.target.value}));
+        }}><option value="">All statuses</option>{["queued", "unknown", "pending", "approval_required", "provider_review", "completed", "failed", "reversed", "conflict"].map((status) => <option key={status}>{status}</option>)}</select></label>
+        <label>Created from<input className={input} type="datetime-local" value={withdrawalFilter.start} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, start: event.target.value}));
+        }} /></label>
+        <label>Created before<input className={input} type="datetime-local" value={withdrawalFilter.end} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, end: event.target.value}));
+        }} /></label>
+        <label>Minimum amount (kobo)<input className={input} type="number" min="0" step="1" value={withdrawalFilter.minimum_amount_kobo} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, minimum_amount_kobo: event.target.value}));
+        }} /></label>
+        <label>Maximum amount (kobo)<input className={input} type="number" min="0" step="1" value={withdrawalFilter.maximum_amount_kobo} onChange={(event) => {
+          setOffset(0); setWithdrawalFilter((current) => ({...current, maximum_amount_kobo: event.target.value}));
+        }} /></label>
+        <button className={button} onClick={() => void exportWithdrawals()}>Export filtered withdrawals</button>
+      </div>}
       {paymentError ? <p role="alert">{paymentError}</p> : !rows.length && <p>No transactions on this page.</p>}
       {rows.map((row) => <div key={row.reference} className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-2">
-        <p className="break-all">{row.reference} · {row.status} · {row.total_kobo ?? row.amount_kobo ?? "—"} kobo</p>
+        <div className="min-w-0 break-all"><p>{row.reference} · {row.status} · {row.total_kobo ?? row.amount_kobo ?? "—"} kobo</p>
+          {rail === "withdrawals" && <p className="text-xs text-zinc-400">Customer {row.user_id ?? "—"} · provider {row.provider_status ?? "unconfirmed"} · transfer {row.transfer_code ?? "not assigned"} · checked {row.checked_at ?? "never"}</p>}
+        </div>
         <button className={button} disabled={busy || !row.reference} onClick={() => void reconcile(
           "/admin/paystack/" + rail + "/" + encodeURIComponent(row.reference ?? "") + "/reconcile", loadPayments)}>Reconcile</button>
       </div>)}

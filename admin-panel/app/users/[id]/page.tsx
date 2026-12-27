@@ -268,6 +268,8 @@ export default function UserDetail() {
           <div><dt>Account</dt><dd>{capabilities.account_status}</dd></div>
           <div><dt>Email verification</dt><dd>{capabilities.email_verified === null ? 'No verified evidence' : capabilities.email_verified ? 'Verified' : 'Unverified'}</dd></div>
           <div><dt>NGN wallet</dt><dd>{capabilities.ngn_wallet_status.replaceAll('_', ' ')}</dd></div>
+          <div><dt>NGN wallet eligible</dt><dd>{capabilities.ngn_wallet_eligible ? 'Eligible' : 'Restricted'}</dd></div>
+          <div><dt>NGN BytID requirement</dt><dd>{capabilities.ngn_bytid_required ? 'Required by policy' : 'Not required by policy'}</dd></div>
           <div><dt>BytID cryptocurrency verification</dt><dd>{capabilities.crypto_verification_status.replaceAll('_', ' ')}</dd></div>
           <div><dt>Deposits</dt><dd>{capabilities.deposit_eligible ? 'Eligible' : 'Restricted'}</dd></div>
           <div><dt>Withdrawals</dt><dd>{capabilities.withdrawal_eligible ? 'Eligible' : 'Restricted'}</dd></div>

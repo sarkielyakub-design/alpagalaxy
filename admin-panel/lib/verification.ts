@@ -2,6 +2,8 @@ export type VerificationCapabilities = {
   account_status: string;
   email_verified: boolean | null;
   ngn_wallet_status: string;
+  ngn_wallet_eligible?: boolean;
+  ngn_bytid_required?: boolean;
   crypto_verification_status: string;
   deposit_eligible: boolean;
   withdrawal_eligible: boolean;
