@@ -3,10 +3,11 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { customerApi } from "@/lib/customer-api";
 
-type Product = { product: string; minimum_kobo: number; maximum_kobo: number; selling_price_kobo?: number | null; total_kobo?: number | null; minimum_total_kobo?: number; customer_fee_kobo?: number; currency?: string; label?: string; recipient_label?: string; recipient_required?: boolean; purchase_available?: boolean };
+type Product = { product: string; minimum_kobo: number; maximum_kobo: number; selling_price_kobo?: number | null; total_kobo?: number | null; minimum_total_kobo?: number; customer_fee_kobo?: number; currency?: string; label?: string; recipient_label?: string; recipient_required?: boolean; purchase_available?: boolean; purchase_unavailable_reason?: string | null };
 type Order = {
   reference: string; product: string; recipient_last4: string; selling_kobo: number;
   fee_kobo: number; total_kobo: number; status: string; expires_at: string; purchase_available?: boolean;
+  purchase_unavailable_reason?: string | null;
   fulfillment?: Record<string, string>; refund_transaction?: string; verified_recipient_name?: string; voucher_available?: boolean;
 };
 
@@ -19,6 +20,11 @@ const status = (value: string) => ({
   dispatching: "Awaiting provider confirmation", pending: "Processing",
   uncertain: "Awaiting reconciliation", fulfilled: "Completed", refunded: "Refunded", quoted: "Quoted",
 }[value] ?? value);
+const unavailable = (reason?: string | null) => ({
+  live_dispatch_paused: "Live utility purchases are paused. Your wallet will not be debited.",
+  service_not_verified_or_provider_configuration_unavailable: "This service is not enabled for verified supplier fulfillment.",
+  provider_purchases_disabled: "Supplier purchase capability is disabled. Your wallet will not be debited.",
+}[reason ?? ""] ?? "This utility is currently unavailable. Your wallet will not be debited.");
 
 export default function UtilitiesPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -132,7 +138,7 @@ export default function UtilitiesPage() {
         {balance !== undefined && <p className="mt-1 text-zinc-400">Available wallet balance · NGN {balance}</p>}
       </div>
       {error && <p role="alert" className="text-amber-200">{error}</p>}
-      {!products.length && <p className={surface}>No priced utility products are available.</p>}
+      {!products.length && <p className={surface}>No approved, supplier-priced utility products are available. Unpriced or unverified products cannot be purchased.</p>}
       {!!products.length && <form className={surface + " space-y-3"} onSubmit={getQuote}>
         <label className="block">Product
           <select className={input + " capitalize"} required value={product} disabled={busy}
@@ -141,7 +147,7 @@ export default function UtilitiesPage() {
             {products.map((item) => <option key={item.product} value={item.product}>{item.label ?? label(item.product)}{item.purchase_available === false ? " (unavailable)" : ""}</option>)}
           </select>
         </label>
-        {chosen && <div className="space-y-1 text-sm text-zinc-400"><p>Order limits · {format(chosen.minimum_kobo)} to {format(chosen.maximum_kobo)}</p>{chosen.selling_price_kobo != null && chosen.total_kobo != null ? <p className="text-amber-200">Approved customer price · {format(chosen.selling_price_kobo)}{chosen.customer_fee_kobo ? ` + ${format(chosen.customer_fee_kobo)} fee` : ""} · total {format(chosen.total_kobo)}</p> : chosen.minimum_total_kobo != null ? <p>Starting total at minimum amount · {format(chosen.minimum_total_kobo)}</p> : null}</div>}
+        {chosen && <div className="space-y-1 text-sm text-zinc-400"><p>Order limits · {format(chosen.minimum_kobo)} to {format(chosen.maximum_kobo)}</p>{chosen.selling_price_kobo != null && chosen.total_kobo != null ? <p className="text-amber-200">Approved customer price · {format(chosen.selling_price_kobo)}{chosen.customer_fee_kobo ? ` + ${format(chosen.customer_fee_kobo)} fee` : ""} · total {format(chosen.total_kobo)}</p> : chosen.minimum_total_kobo != null ? <p>Starting total at minimum amount · {format(chosen.minimum_total_kobo)}</p> : null}{chosen.purchase_available === false && <p role="status" className="text-amber-200">{unavailable(chosen.purchase_unavailable_reason)}</p>}</div>}
         {chosen?.recipient_required !== false && <label className="block">{chosen?.recipient_label ?? "Recipient reference"}<input className={input} name="recipient" required minLength={4} maxLength={64} disabled={busy} onChange={() => setQuote(undefined)} /></label>}
         {(!chosen || chosen.minimum_kobo !== chosen.maximum_kobo) && <label className="block">Amount in NGN<input className={input} name="amount" required inputMode="decimal" disabled={busy} onChange={() => setQuote(undefined)} /></label>}
         <button className={button} disabled={busy || !chosen}>Get quote</button>
@@ -157,7 +163,7 @@ export default function UtilitiesPage() {
         {quote.purchase_available ? <form onSubmit={confirm} className="space-y-2">
           <label className="block">Transaction PIN<input className={input} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required autoComplete="off" /></label>
           <button className={button} disabled={busy}>Confirm purchase</button>
-        </form> : <p>Purchases are currently disabled.</p>}
+        </form> : <p role="status">{unavailable(quote.purchase_unavailable_reason)}</p>}
       </div>}
       <div className={surface}>
         <h2 className="text-xl font-semibold">Purchase history</h2>

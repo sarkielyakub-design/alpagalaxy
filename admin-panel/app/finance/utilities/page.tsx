@@ -6,6 +6,8 @@ import { api } from "@/lib/api";
 
 type Product = {
   product: string; version: number; purchase_available: boolean;
+  provider_service_verified?: boolean; live_dispatch_enabled?: boolean;
+  purchase_unavailable_reason?: string | null;
   terms: { active: boolean; provider_cost_kobo?: number; utility?: { service: string; label: string } };
 };
 type Order = {
@@ -91,7 +93,7 @@ export default function AdminUtilities() {
       {!loading && !catalogue.length && <p>No products configured on this page.</p>}
       {catalogue.map((item) => <div key={item.product} className="border-t border-white/10 pt-3">
         <p>{item.terms.utility?.label ?? item.product} · Price version {item.version}</p>
-        <p className="text-sm text-zinc-400">{item.product} · {item.terms.active ? "Active price" : "Inactive price"} · {item.purchase_available ? "Merchant enabled" : "Checkout unavailable"} · Provider cost {money(item.terms.provider_cost_kobo)}</p>
+        <p className="text-sm text-zinc-400">{item.product} · {item.terms.active ? "Active price" : "Inactive price"} · {item.purchase_available ? "Available for purchase" : item.purchase_unavailable_reason === "live_dispatch_paused" ? "Provider verified · live dispatch paused" : "Provider service not verified or configured"} · Provider cost {money(item.terms.provider_cost_kobo)}</p>
       </div>)}
       <div className="flex gap-5 text-amber-300">
         <button disabled={loading || productsOffset === 0} onClick={() => reload(() => setProductsOffset(productsOffset - 100))}>Previous products</button>
