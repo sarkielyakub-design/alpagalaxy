@@ -25,10 +25,17 @@ type BigisubWallet = {
   user_type?: string | null;
   reserved_account_number?: string | null;
   bank_name?: string | null;
+  available_balance?: string | number | null;
 };
 
 type BigisubStatus = {
   status?: string | null;
+  message?: string | null;
+  wallet?: BigisubWallet;
+  purchases_enabled?: boolean;
+  live_dispatch_enabled?: boolean;
+  verified_services?: string[];
+  low_balance_threshold_kobo?: number;
 };
 
 export default function Bigisub() {
@@ -49,18 +56,14 @@ export default function Bigisub() {
       setLoading(true);
       setError('');
 
-      const [walletData, statusData] =
-        await Promise.all([
-          api<BigisubWallet>(
-            '/admin/bigisub/wallet',
-          ),
-          api<BigisubStatus>(
-            '/admin/bigisub/status',
-          ),
-        ]);
-
-      setWallet(walletData);
+      const statusData = await api<BigisubStatus>(
+        '/admin/bigisub/status',
+      );
+      setWallet(statusData.wallet ?? null);
       setStatus(statusData);
+      if (statusData.status?.toLowerCase() !== 'connected') {
+        setError(statusData.message || 'BigiSub provider status is unavailable');
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -86,10 +89,18 @@ export default function Bigisub() {
     status?.status?.toLowerCase() || 'unknown';
 
   const isHealthy =
+    providerStatus === 'connected' ||
     providerStatus === 'success' ||
     providerStatus === 'successful' ||
     providerStatus === 'active' ||
     providerStatus === 'ok';
+  const availableBalance = Number(
+    wallet?.available_balance ??
+      Number(wallet?.balance || 0) - Number(wallet?.pending_amount || 0),
+  );
+  const lowBalanceThreshold = status?.low_balance_threshold_kobo ?? 0;
+  const lowBalance = lowBalanceThreshold > 0 &&
+    availableBalance * 100 <= lowBalanceThreshold;
 
   return (
     <div className="space-y-6">
@@ -142,13 +153,11 @@ export default function Bigisub() {
 
               <div className="mt-2 text-2xl font-bold text-gold">
                 ₦
-                {Number(
-                  wallet.balance || 0,
-                ).toLocaleString()}
+                {availableBalance.toLocaleString()}
               </div>
 
               <div className="mt-2 text-xs text-zinc-600">
-                Available provider balance
+                Spendable balance after pending commitments
               </div>
             </Card>
 
@@ -231,6 +240,29 @@ export default function Bigisub() {
             </Card>
 
           </div>
+
+          <Card>
+            <h2 className="font-semibold text-white">Purchase controls</h2>
+            <p className="mt-2 text-sm text-zinc-400">
+              Catalogue access {status?.purchases_enabled ? 'enabled' : 'disabled'}
+              {' · '}live supplier dispatch {status?.live_dispatch_enabled ? 'enabled' : 'paused'}
+            </p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Verified services: {status?.verified_services?.length
+                ? status.verified_services.join(', ')
+                : 'none'}
+            </p>
+          </Card>
+
+          {lowBalance && (
+            <ErrorBox message="BigiSub supplier liquidity is at or below the configured low-balance threshold. New purchase confirmations remain subject to the backend liquidity check." />
+          )}
+
+          {lowBalanceThreshold === 0 && (
+            <p className="text-xs text-zinc-500">
+              Low-balance alert threshold is not configured. Set BIGISUB_LOW_BALANCE_THRESHOLD_KOBO to enable this dashboard alert.
+            </p>
+          )}
 
           {/* ========================================
               PROVIDER WALLET
