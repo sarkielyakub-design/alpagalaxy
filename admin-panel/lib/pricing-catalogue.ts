@@ -3,6 +3,8 @@ export type PricingProduct = {
   product: string; version: number; active: boolean; utility?: Record<string, unknown> | null;
   provider_metadata?: Record<string, unknown>; provider_product_id?: string | number;
   provider_cost_kobo?: number | null; selling_price_kobo?: number | null;
+  airtime_supplier_cost_bps?: number | null; airtime_supplier_rate_evidence?: string | null;
+  airtime_customer_discount_bps?: number;
   approved_provider_cost_kobo?: number | null; supplier_cost_changed?: boolean;
   fee_kobo?: number; minimum_profit_kobo?: number; face_value_kobo?: number | null;
   total_kobo?: number | null; gross_profit_kobo?: number | null; margin_bps?: number | null;

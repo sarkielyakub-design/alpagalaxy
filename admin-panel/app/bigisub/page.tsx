@@ -38,12 +38,28 @@ type BigisubStatus = {
   low_balance_threshold_kobo?: number;
 };
 
+type BigisubWorkerStatus = {
+  enabled?: boolean;
+  status?: string;
+  heartbeat?: {
+    checked_at?: string;
+    checked?: number;
+    fulfilled?: number;
+    refunded?: number;
+    pending?: number;
+    age_seconds?: number;
+  } | null;
+};
+
 export default function Bigisub() {
   const [wallet, setWallet] =
     useState<BigisubWallet | null>(null);
 
   const [status, setStatus] =
     useState<BigisubStatus | null>(null);
+
+  const [worker, setWorker] =
+    useState<BigisubWorkerStatus | null>(null);
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -59,8 +75,12 @@ export default function Bigisub() {
       const statusData = await api<BigisubStatus>(
         '/admin/bigisub/status',
       );
+      const workerData = await api<BigisubWorkerStatus>(
+        '/admin/bigisub/reconciliation/worker',
+      ).catch((): BigisubWorkerStatus => ({ status: 'monitoring_unavailable' }));
       setWallet(statusData.wallet ?? null);
       setStatus(statusData);
+      setWorker(workerData);
       if (statusData.status?.toLowerCase() !== 'connected') {
         setError(statusData.message || 'BigiSub provider status is unavailable');
       }
@@ -252,6 +272,31 @@ export default function Bigisub() {
                 ? status.verified_services.join(', ')
                 : 'none'}
             </p>
+          </Card>
+
+          <Card>
+            <h2 className="font-semibold text-white">Utility reconciliation worker</h2>
+            <p className="mt-2 text-sm text-zinc-300">
+              Worker {worker?.enabled ? 'enabled' : 'disabled'}
+              {' · '}status {worker?.status || 'unknown'}
+            </p>
+            {worker?.heartbeat ? (
+              <div className="mt-3 space-y-1 text-xs text-zinc-500">
+                <p>Last heartbeat {worker.heartbeat.checked_at
+                  ? new Date(worker.heartbeat.checked_at).toLocaleString()
+                  : 'unavailable'}</p>
+                <p>
+                  Checked {worker.heartbeat.checked ?? 0}
+                  {' · '}completed {worker.heartbeat.fulfilled ?? 0}
+                  {' · '}refunded {worker.heartbeat.refunded ?? 0}
+                  {' · '}pending {worker.heartbeat.pending ?? 0}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-500">
+                No current worker heartbeat is available. Financial reconciliation remains governed by the backend worker flag.
+              </p>
+            )}
           </Card>
 
           {lowBalance && (
