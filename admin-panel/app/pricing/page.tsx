@@ -31,7 +31,7 @@ function label(product: Product) {
 }
 
 function exportCsv(rows: Product[]) {
-  const columns = ["product", "provider_product_id", "version", "provider_cost_kobo", "selling_price_kobo", "gross_profit_kobo", "margin_bps", "active", "stale"] as const;
+  const columns = ["product", "provider_product_id", "version", "provider_cost_kobo", "airtime_supplier_cost_bps", "airtime_customer_discount_bps", "selling_price_kobo", "gross_profit_kobo", "margin_bps", "active", "stale"] as const;
   const quote = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
   const csv = [columns.join(","), ...rows.map((row) => columns.map((column) => quote(row[column])).join(","))].join("\r\n");
   const link = document.createElement("a");
@@ -172,6 +172,9 @@ export default function PricingPage() {
     };
     const terms = {
       active: data.has("active"), provider_cost_kobo: amount("provider_cost_kobo"),
+      airtime_supplier_cost_bps: amount("airtime_supplier_cost_bps"),
+      airtime_supplier_rate_evidence: String(data.get("airtime_supplier_rate_evidence") ?? "").trim() || null,
+      airtime_customer_discount_bps: amount("airtime_customer_discount_bps") ?? 0,
       selling_price_kobo: amount("selling_price_kobo"), fixed_markup_kobo: amount("fixed_markup_kobo") ?? 0,
       markup_bps: amount("markup_bps") ?? 0, fee_kobo: amount("fee_kobo") ?? 0,
       minimum_profit_kobo: amount("minimum_profit_kobo") ?? 0,
@@ -218,8 +221,11 @@ export default function PricingPage() {
       await api("/admin/pricing-bulk", { method: "POST", body: JSON.stringify({
         reason: `Administrator approved ${bulkMode} pricing update`, items: picked.map((row) => ({
           product: row.product, previous_version: row.version,
-          terms: { active: true, provider_cost_kobo: row.provider_cost_kobo, selling_price_kobo: null,
+          terms: { active: true, provider_cost_kobo: (row.utility?.service === "airtime" || row.utility?.service === "electricity" || row.utility?.service === "betting" || (row.utility?.service === "cable" && row.minimum_kobo !== row.maximum_kobo)) ? null : row.provider_cost_kobo, selling_price_kobo: null,
             fixed_markup_kobo: bulkMode === "fixed" ? markup : 0, markup_bps: bulkMode === "percentage" ? markup : 0,
+            airtime_supplier_cost_bps: row.airtime_supplier_cost_bps ?? null,
+            airtime_supplier_rate_evidence: row.airtime_supplier_rate_evidence ?? null,
+            airtime_customer_discount_bps: row.airtime_customer_discount_bps ?? 0,
             fee_kobo: row.fee_kobo ?? 0, minimum_profit_kobo: minimumProfit,
             minimum_kobo: row.minimum_kobo, maximum_kobo: row.maximum_kobo,
             utility: row.utility ?? null, featured: row.featured ?? false, promotion_active: false,
@@ -395,6 +401,12 @@ export default function PricingPage() {
           {editing.stale && <p className="mt-4 rounded border border-amber-300/25 bg-amber-300/5 p-3 text-sm text-amber-100">The provider catalogue could not confirm this item on the last refresh. Verify supplier cost and limits before publishing.</p>}
           <form className="mt-5 space-y-5" onSubmit={publish}>
             <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+              {editing.utility?.service === "airtime" && <>
+                <label className="text-sm text-white/70">Verified supplier cost rate (basis points of face value)<input className={input} name="airtime_supplier_cost_bps" type="number" min="1" max="20000" step="1" defaultValue={editing.airtime_supplier_cost_bps ?? ""} /></label>
+                <label className="text-sm text-white/70">Supplier rate evidence reference<input className={input} name="airtime_supplier_rate_evidence" type="text" minLength={5} maxLength={200} defaultValue={editing.airtime_supplier_rate_evidence ?? ""} placeholder="Merchant pricing reference" /></label>
+                <label className="text-sm text-white/70">Customer discount (basis points)<input className={input} name="airtime_customer_discount_bps" type="number" min="0" max="10000" step="1" defaultValue={editing.airtime_customer_discount_bps ?? 0} /></label>
+                <p className="text-xs text-white/50 sm:col-span-2">Use the exact account-specific airtime rate from BigiSub’s merchant pricing view. A reference is required before variable-amount airtime can be activated.</p>
+              </>}
               {[["provider_cost_kobo", "Supplier cost (kobo)"], ["selling_price_kobo", "Fixed selling price (kobo, optional)"], ["fixed_markup_kobo", "Fixed markup (kobo)"], ["markup_bps", "Percentage markup (basis points)"], ["fee_kobo", "Customer transaction fee (kobo)"], ["minimum_profit_kobo", "Minimum permitted profit (kobo)"], ["minimum_kobo", "Minimum amount (kobo)"], ["maximum_kobo", "Maximum amount (kobo)"]].map(([name, title]) => <label key={name} className="text-sm text-white/70">{title}<input className={input} name={name} type="number" step="1" min="0" defaultValue={pricingFieldInitialValue(name, editing as unknown as Record<string, number | null>)} /></label>)}
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="active" type="checkbox" defaultChecked={editing.active} />Active pricing</label>
               <label className="flex items-center gap-2 text-sm text-white/70"><input name="featured" type="checkbox" defaultChecked={editing.featured} />Featured product</label>
